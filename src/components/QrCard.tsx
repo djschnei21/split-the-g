@@ -18,7 +18,9 @@ export default function QrCard({ url, code }: { url: string; code: string }) {
       <div className="code-xl">{code}</div>
       <div className="qr-wrap">{src ? <img alt="Join QR code" src={src} /> : null}</div>
       <p className="muted">
-        Scan to open <span style={{ color: "var(--cream)" }}>{url}</span> on another phone.
+        Scan to open this hosted join link on another phone — 5G is fine, no shared
+        Wi‑Fi.{" "}
+        <span style={{ color: "var(--cream)" }}>{url}</span>
       </p>
     </div>
   );

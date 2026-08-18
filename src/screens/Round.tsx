@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { bindRoom, clearSession, client, loadSession } from "../api.ts";
+import { bindRoom, clearSession, client, joinUrl, loadSession } from "../api.ts";
 import QrCard from "../components/QrCard.tsx";
 import PlayerList from "../components/PlayerList.tsx";
 import WagerPanel from "../components/WagerPanel.tsx";
@@ -16,11 +16,6 @@ export default function Round() {
   const [room, setRoom] = useState<RoomPublic | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [lan, setLan] = useState<string[]>([]);
-
-  useEffect(() => {
-    client.info().then((info) => setLan(info.lanOrigins)).catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (!session || session.code !== code.toUpperCase()) {
@@ -32,23 +27,15 @@ export default function Round() {
       .get(code)
       .then((r) => {
         setRoom(r);
-        stop = bindRoom(code, session.playerId, setRoom);
+        stop = bindRoom(code, session.token, setRoom);
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Round not found.");
       });
     return () => stop();
-  }, [code, nav, session?.playerId, session?.code]);
+  }, [code, nav, session?.token, session?.playerId, session?.code]);
 
-  const joinOrigin = useMemo(() => {
-    const host = window.location.hostname;
-    if (host === "localhost" || host === "127.0.0.1") {
-      return lan[0] || window.location.origin;
-    }
-    return window.location.origin;
-  }, [lan]);
-
-  const joinUrl = `${joinOrigin}/join/${code.toUpperCase()}`;
+  const shareUrl = joinUrl(code);
   const me = room?.players.find((p) => p.id === session?.playerId);
   const isHost = Boolean(me?.isHost);
   const submitted = me?.score != null;
@@ -93,13 +80,13 @@ export default function Round() {
       </header>
 
       {(room.status === "lobby" || room.status === "wager") && isHost ? (
-        <QrCard url={joinUrl} code={room.code} />
+        <QrCard url={shareUrl} code={room.code} />
       ) : null}
 
-      {window.location.hostname === "localhost" && isHost ? (
+      {window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1" ? (
         <p className="muted">
-          You're on localhost. Open this app via a LAN address so the QR works on other
-          phones: {lan.join(" · ") || "start the server with npm run dev"}
+          Localhost QR only works on this computer. For phones on 5G, use the hosted HTTPS
+          site (see README) so the join link is a public origin.
         </p>
       ) : null}
 
@@ -113,12 +100,12 @@ export default function Round() {
             meId={session.playerId}
             busy={busy}
             onPropose={(amount, unit: WagerUnit) =>
-              run(() => client.wager(room.code, session.playerId, amount, unit))
+              run(() => client.wager(room.code, session.token, amount, unit))
             }
-            onAgree={() => run(() => client.agree(room.code, session.playerId))}
+            onAgree={() => run(() => client.agree(room.code, session.token))}
             onDecline={() =>
               run(async () => {
-                await client.decline(room.code, session.playerId);
+                await client.decline(room.code, session.token);
                 clearSession();
                 nav("/");
               })
@@ -134,7 +121,7 @@ export default function Round() {
           busy={busy}
           onSubmit={(result: ScoreResult) =>
             run(() =>
-              client.score(room.code, session.playerId, result.score, {
+              client.score(room.code, session.token, result.score, {
                 foamY: result.foamY,
                 gY: result.gY,
                 gSource: result.gSource,
@@ -154,7 +141,7 @@ export default function Round() {
             <button
               className="btn ghost"
               disabled={busy}
-              onClick={() => run(() => client.callTime(room.code, session.playerId))}
+              onClick={() => run(() => client.callTime(room.code, session.token))}
             >
               Call time
             </button>
@@ -167,7 +154,7 @@ export default function Round() {
           room={room}
           meId={session.playerId}
           isHost={isHost}
-          onAgain={() => run(() => client.again(room.code, session.playerId))}
+          onAgain={() => run(() => client.again(room.code, session.token))}
         />
       ) : null}
 
@@ -178,7 +165,7 @@ export default function Round() {
           className="btn ghost"
           onClick={() =>
             run(async () => {
-              await client.leave(room.code, session.playerId);
+              await client.leave(room.code, session.token);
               clearSession();
               nav("/");
             })

@@ -8,6 +8,7 @@ import type {
   WagerUnit,
   WagerVote,
 } from "../shared/types.ts";
+import { ROOM_CODE_LENGTH } from "../shared/types.ts";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
@@ -24,6 +25,8 @@ export class HttpError extends Error {
 
 type Player = {
   id: string;
+  /** Secret. Never copied into PlayerPublic / RoomPublic. */
+  token: string;
   name: string;
   isHost: boolean;
   connected: boolean;
@@ -44,7 +47,7 @@ type Room = {
   pot: PotPublic | null;
 };
 
-function randomCode(len = 4) {
+function randomCode(len = ROOM_CODE_LENGTH) {
   let out = "";
   for (let i = 0; i < len; i++) {
     out += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
@@ -53,7 +56,16 @@ function randomCode(len = 4) {
 }
 
 function publicPlayer(p: Player): PlayerPublic {
-  return { ...p };
+  return {
+    id: p.id,
+    name: p.name,
+    isHost: p.isHost,
+    connected: p.connected,
+    wager: p.wager,
+    score: p.score,
+    scoreMeta: p.scoreMeta,
+    submittedAt: p.submittedAt,
+  };
 }
 
 export function publicRoom(room: Room): RoomPublic {
@@ -82,10 +94,12 @@ export class RoomStore {
     return room;
   }
 
-  private player(room: Room, playerId: string): Player {
-    const player = room.players.get(playerId);
-    if (!player) throw new HttpError(403, "You are not in this round.");
-    return player;
+  private playerByToken(room: Room, token: string): Player {
+    if (!token) throw new HttpError(403, "You are not in this round.");
+    for (const player of room.players.values()) {
+      if (player.token === token) return player;
+    }
+    throw new HttpError(403, "You are not in this round.");
   }
 
   prune() {
@@ -99,40 +113,32 @@ export class RoomStore {
     const trimmed = sanitizeName(name);
     let code = randomCode();
     while (this.rooms.has(code)) code = randomCode();
-    const playerId = crypto.randomUUID();
-    const player: Player = {
-      id: playerId,
-      name: trimmed,
-      isHost: true,
-      connected: true,
-      wager: "pending",
-      score: null,
-      scoreMeta: null,
-      submittedAt: null,
-    };
+    const player = newPlayer(trimmed, true);
     const room: Room = {
       code,
       createdAt: Date.now(),
       status: "lobby",
       wagerAmount: null,
       wagerUnit: "pints",
-      players: new Map([[playerId, player]]),
+      players: new Map([[player.id, player]]),
       calledEarly: false,
       pot: null,
     };
     this.rooms.set(code, room);
     this.emit(room);
-    return { playerId, room: publicRoom(room) };
+    return { playerId: player.id, token: player.token, room: publicRoom(room) };
   }
 
-  join(code: string, name: string, existingId?: string) {
+  join(code: string, name: string, token?: string) {
     const room = this.get(code);
-    if (existingId && room.players.has(existingId)) {
-      const existing = room.players.get(existingId)!;
-      existing.connected = true;
-      if (name) existing.name = sanitizeName(name);
-      this.emit(room);
-      return { playerId: existing.id, room: publicRoom(room) };
+    if (token) {
+      const existing = [...room.players.values()].find((p) => p.token === token);
+      if (existing) {
+        existing.connected = true;
+        if (name) existing.name = sanitizeName(name);
+        this.emit(room);
+        return { playerId: existing.id, token: existing.token, room: publicRoom(room) };
+      }
     }
     if (room.status !== "lobby" && room.status !== "wager") {
       throw new HttpError(409, "That round already locked. Catch the next one.");
@@ -140,37 +146,28 @@ export class RoomStore {
     if (room.players.size >= 12) {
       throw new HttpError(409, "Round is full (12).");
     }
-    const playerId = crypto.randomUUID();
-    room.players.set(playerId, {
-      id: playerId,
-      name: sanitizeName(name),
-      isHost: false,
-      connected: true,
-      wager: room.status === "wager" ? "pending" : "pending",
-      score: null,
-      scoreMeta: null,
-      submittedAt: null,
-    });
+    const player = newPlayer(sanitizeName(name), false);
+    room.players.set(player.id, player);
     this.emit(room);
-    return { playerId, room: publicRoom(room) };
+    return { playerId: player.id, token: player.token, room: publicRoom(room) };
   }
 
   snapshot(code: string) {
     return publicRoom(this.get(code));
   }
 
-  setConnected(code: string, playerId: string, connected: boolean) {
+  setConnected(code: string, token: string, connected: boolean) {
     const room = this.rooms.get(code.toUpperCase());
     if (!room) return;
-    const player = room.players.get(playerId);
+    const player = [...room.players.values()].find((p) => p.token === token);
     if (!player) return;
     player.connected = connected;
     this.emit(room);
   }
 
-  proposeWager(code: string, playerId: string, amount: number, unit: WagerUnit) {
+  proposeWager(code: string, token: string, amount: number, unit: WagerUnit) {
     const room = this.get(code);
-    const player = this.player(room, playerId);
+    const player = this.playerByToken(room, token);
     if (!player.isHost) throw new HttpError(403, "Only the host can propose a wager.");
     if (room.status !== "lobby" && room.status !== "wager") {
       throw new HttpError(409, "Wager is already locked.");
@@ -190,9 +187,9 @@ export class RoomStore {
     return publicRoom(room);
   }
 
-  agree(code: string, playerId: string) {
+  agree(code: string, token: string) {
     const room = this.get(code);
-    const player = this.player(room, playerId);
+    const player = this.playerByToken(room, token);
     if (room.status !== "wager" || room.wagerAmount == null) {
       throw new HttpError(409, "No wager to agree to yet.");
     }
@@ -209,7 +206,6 @@ export class RoomStore {
   private lockAndScan(room: Room) {
     const playerIds = [...room.players.keys()];
     const stake = room.wagerAmount ?? 0;
-    // Fire-and-forget lock; mock provider is sync-safe.
     void pot.lockStake({
       roundId: room.code,
       playerIds,
@@ -226,13 +222,13 @@ export class RoomStore {
     this.emit(room);
   }
 
-  decline(code: string, playerId: string) {
+  decline(code: string, token: string) {
     const room = this.get(code);
-    const player = this.player(room, playerId);
+    const player = this.playerByToken(room, token);
     if (player.isHost) {
       throw new HttpError(400, "Host should revise the wager rather than leave it.");
     }
-    room.players.delete(playerId);
+    room.players.delete(player.id);
     if (room.players.size === 0) {
       this.rooms.delete(room.code);
       return { left: true, room: null as RoomPublic | null };
@@ -250,14 +246,14 @@ export class RoomStore {
     return { left: true, room: publicRoom(room) };
   }
 
-  leave(code: string, playerId: string) {
+  leave(code: string, token: string) {
     const room = this.get(code);
-    const player = this.player(room, playerId);
+    const player = this.playerByToken(room, token);
     if (player.isHost && room.players.size > 1) {
-      const next = [...room.players.values()].find((p) => p.id !== playerId);
+      const next = [...room.players.values()].find((p) => p.id !== player.id);
       if (next) next.isHost = true;
     }
-    room.players.delete(playerId);
+    room.players.delete(player.id);
     if (room.players.size === 0) {
       this.rooms.delete(room.code);
       return { left: true, room: null as RoomPublic | null };
@@ -266,14 +262,9 @@ export class RoomStore {
     return { left: true, room: publicRoom(room) };
   }
 
-  async submitScore(
-    code: string,
-    playerId: string,
-    score: number,
-    meta: ScoreMeta,
-  ) {
+  async submitScore(code: string, token: string, score: number, meta: ScoreMeta) {
     const room = this.get(code);
-    const player = this.player(room, playerId);
+    const player = this.playerByToken(room, token);
     if (room.status !== "scan") {
       throw new HttpError(409, "This round is not scanning yet.");
     }
@@ -292,9 +283,9 @@ export class RoomStore {
     return publicRoom(room);
   }
 
-  async callTime(code: string, playerId: string) {
+  async callTime(code: string, token: string) {
     const room = this.get(code);
-    const player = this.player(room, playerId);
+    const player = this.playerByToken(room, token);
     if (!player.isHost) throw new HttpError(403, "Only the host can call time.");
     if (room.status !== "scan") throw new HttpError(409, "Nothing to call yet.");
     const any = [...room.players.values()].some((p) => p.score != null);
@@ -331,9 +322,9 @@ export class RoomStore {
     this.emit(room);
   }
 
-  again(code: string, playerId: string) {
+  again(code: string, token: string) {
     const room = this.get(code);
-    const player = this.player(room, playerId);
+    const player = this.playerByToken(room, token);
     if (!player.isHost) throw new HttpError(403, "Only the host can start another round.");
     room.status = "lobby";
     room.wagerAmount = null;
@@ -348,6 +339,20 @@ export class RoomStore {
     this.emit(room);
     return publicRoom(room);
   }
+}
+
+function newPlayer(name: string, isHost: boolean): Player {
+  return {
+    id: crypto.randomUUID(),
+    token: crypto.randomUUID(),
+    name,
+    isHost,
+    connected: true,
+    wager: "pending",
+    score: null,
+    scoreMeta: null,
+    submittedAt: null,
+  };
 }
 
 export function sanitizeName(name: string) {

@@ -1,3 +1,6 @@
+/** Shoutable at a table; 32^6 ≈ 1B codes so spraying is unrewarding. */
+export const ROOM_CODE_LENGTH = 6;
+
 export const WAGER_UNITS = ["pints", "mock-sats"] as const;
 export type WagerUnit = (typeof WAGER_UNITS)[number];
 
@@ -48,7 +51,16 @@ export type RoomPublic = {
 };
 
 export type SessionInfo = {
+  /** Public id — safe to show in the lobby. */
   playerId: string;
+  /** Secret capability token — stays on this device, never in RoomPublic. */
+  token: string;
   code: string;
   name: string;
+};
+
+export type JoinResult = {
+  playerId: string;
+  token: string;
+  room: RoomPublic;
 };

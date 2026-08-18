@@ -1,7 +1,6 @@
 import cors from "cors";
 import express from "express";
 import { createServer } from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server } from "socket.io";
@@ -30,20 +29,6 @@ rooms.onChange = (room) => {
 
 setInterval(() => rooms.prune(), 10 * 60 * 1000);
 
-function lanOrigins(clientPort: number) {
-  const nets = os.networkInterfaces();
-  const urls: string[] = [];
-  for (const addrs of Object.values(nets)) {
-    for (const addr of addrs ?? []) {
-      if (addr.internal) continue;
-      const family = String(addr.family);
-      if (family !== "IPv4" && family !== "4") continue;
-      urls.push(`http://${addr.address}:${clientPort}`);
-    }
-  }
-  return urls;
-}
-
 function param(value: string | string[] | undefined) {
   if (Array.isArray(value)) return value[0] ?? "";
   return value ?? "";
@@ -60,10 +45,9 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.get("/api/info", (_req, res) => {
-  const clientPort = isProd ? PORT : Number(process.env.CLIENT_PORT ?? 5173);
   res.json({
-    lanOrigins: lanOrigins(clientPort),
     mockPayments: true,
+    publicJoin: true,
   });
 });
 
@@ -86,8 +70,8 @@ app.get(
 app.post(
   "/api/rooms/:code/join",
   handle((req, res) => {
-    const { name, playerId } = req.body as { name?: string; playerId?: string };
-    const result = rooms.join(param(req.params.code), name ?? "", playerId);
+    const { name, token } = req.body as { name?: string; token?: string };
+    const result = rooms.join(param(req.params.code), name ?? "", token);
     res.json(result);
   }),
 );
@@ -95,13 +79,13 @@ app.post(
 app.post(
   "/api/rooms/:code/wager",
   handle((req, res) => {
-    const { playerId, amount, unit } = req.body as {
-      playerId?: string;
+    const { token, amount, unit } = req.body as {
+      token?: string;
       amount?: number;
       unit?: WagerUnit;
     };
     res.json(
-      rooms.proposeWager(param(req.params.code), playerId ?? "", Number(amount), unit ?? "pints"),
+      rooms.proposeWager(param(req.params.code), token ?? "", Number(amount), unit ?? "pints"),
     );
   }),
 );
@@ -109,39 +93,39 @@ app.post(
 app.post(
   "/api/rooms/:code/agree",
   handle((req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    res.json(rooms.agree(param(req.params.code), playerId ?? ""));
+    const { token } = req.body as { token?: string };
+    res.json(rooms.agree(param(req.params.code), token ?? ""));
   }),
 );
 
 app.post(
   "/api/rooms/:code/decline",
   handle((req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    res.json(rooms.decline(param(req.params.code), playerId ?? ""));
+    const { token } = req.body as { token?: string };
+    res.json(rooms.decline(param(req.params.code), token ?? ""));
   }),
 );
 
 app.post(
   "/api/rooms/:code/leave",
   handle((req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    res.json(rooms.leave(param(req.params.code), playerId ?? ""));
+    const { token } = req.body as { token?: string };
+    res.json(rooms.leave(param(req.params.code), token ?? ""));
   }),
 );
 
 app.post(
   "/api/rooms/:code/score",
   handle(async (req, res) => {
-    const { playerId, score, meta } = req.body as {
-      playerId?: string;
+    const { token, score, meta } = req.body as {
+      token?: string;
       score?: number;
       meta?: ScoreMeta;
     };
     res.json(
       await rooms.submitScore(
         param(req.params.code),
-        playerId ?? "",
+        token ?? "",
         Number(score),
         meta ?? {
           foamY: 0,
@@ -158,16 +142,16 @@ app.post(
 app.post(
   "/api/rooms/:code/call-time",
   handle(async (req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    res.json(await rooms.callTime(param(req.params.code), playerId ?? ""));
+    const { token } = req.body as { token?: string };
+    res.json(await rooms.callTime(param(req.params.code), token ?? ""));
   }),
 );
 
 app.post(
   "/api/rooms/:code/again",
   handle((req, res) => {
-    const { playerId } = req.body as { playerId?: string };
-    res.json(rooms.again(param(req.params.code), playerId ?? ""));
+    const { token } = req.body as { token?: string };
+    res.json(rooms.again(param(req.params.code), token ?? ""));
   }),
 );
 
@@ -188,14 +172,14 @@ app.use(
 );
 
 io.on("connection", (socket) => {
-  socket.on("bind", ({ code, playerId }: { code?: string; playerId?: string }) => {
-    if (!code || !playerId) return;
+  socket.on("bind", ({ code, token }: { code?: string; token?: string }) => {
+    if (!code || !token) return;
     const upper = code.toUpperCase();
     socket.data.code = upper;
-    socket.data.playerId = playerId;
+    socket.data.token = token;
     socket.join(upper);
     try {
-      rooms.setConnected(upper, playerId, true);
+      rooms.setConnected(upper, token, true);
       socket.emit("room", rooms.snapshot(upper));
     } catch {
       // Room may have expired.
@@ -203,9 +187,9 @@ io.on("connection", (socket) => {
   });
 
   socket.on("disconnect", () => {
-    const { code, playerId } = socket.data as { code?: string; playerId?: string };
-    if (code && playerId) {
-      setTimeout(() => rooms.setConnected(code, playerId, false), 1500);
+    const { code, token } = socket.data as { code?: string; token?: string };
+    if (code && token) {
+      setTimeout(() => rooms.setConnected(code, token, false), 1500);
     }
   });
 });
@@ -223,8 +207,6 @@ if (isProd) {
 }
 
 httpServer.listen(PORT, "0.0.0.0", () => {
-  const shown = lanOrigins(isProd ? PORT : Number(process.env.CLIENT_PORT ?? 5173));
   console.log(`Split the G server on :${PORT}`);
-  if (shown.length) console.log(`LAN: ${shown.join(", ")}`);
 });
 

@@ -1,6 +1,7 @@
 import { FormEvent, useMemo, useState } from "react";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { client, loadSession, saveSession } from "../api.ts";
+import { ROOM_CODE_LENGTH } from "../../shared/types.ts";
 
 export default function Join() {
   const { code: codeParam } = useParams();
@@ -19,7 +20,7 @@ export default function Join() {
   const [busy, setBusy] = useState(false);
 
   const sameRoom = useMemo(
-    () => existing && existing.code === code && existing.playerId,
+    () => existing && existing.code === code && existing.token,
     [existing, code],
   );
 
@@ -32,8 +33,8 @@ export default function Join() {
         nav(`/room/${existing.code}`);
         return;
       }
-      const { playerId, room } = await client.join(code, name, existing?.playerId);
-      saveSession({ playerId, code: room.code, name: name.trim() });
+      const { playerId, token, room } = await client.join(code, name, existing?.token);
+      saveSession({ playerId, token, code: room.code, name: name.trim() });
       localStorage.setItem("split-the-g:name", name.trim());
       nav(`/room/${room.code}`);
     } catch (err) {
@@ -47,7 +48,10 @@ export default function Join() {
     <div>
       <p className="eyebrow">Join round</p>
       <h1>Pull up a stool</h1>
-      <p className="lede">Same room code as your host. No account — just a name.</p>
+      <p className="lede">
+        Any phone with internet — 5G is fine. Type the 6-character code; you don't need the
+        pub Wi‑Fi.
+      </p>
       <form className="stack" onSubmit={submit}>
         <div>
           <label htmlFor="code">Room code</label>
@@ -55,7 +59,7 @@ export default function Join() {
             id="code"
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
-            maxLength={4}
+            maxLength={ROOM_CODE_LENGTH}
             required
             autoCapitalize="characters"
           />

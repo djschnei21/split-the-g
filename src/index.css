@@ -199,8 +199,8 @@ input:focus {
 }
 
 .code-xl {
-  font-size: 2.4rem;
-  letter-spacing: 0.28em;
+  font-size: 1.85rem;
+  letter-spacing: 0.16em;
   text-align: center;
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-weight: 700;

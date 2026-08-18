@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { client, saveSession } from "../api.ts";
 import { PAYMENTS } from "../payments/cashuSeam.ts";
+import { ROOM_CODE_LENGTH } from "../../shared/types.ts";
 
 const NAME_KEY = "split-the-g:name";
 
@@ -31,8 +32,8 @@ export default function Home() {
     setBusy(true);
     try {
       localStorage.setItem(NAME_KEY, name.trim());
-      const { playerId, room } = await client.create(name);
-      saveSession({ playerId, code: room.code, name: name.trim() });
+      const { playerId, token, room } = await client.create(name);
+      saveSession({ playerId, token, code: room.code, name: name.trim() });
       nav(`/room/${room.code}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start a round.");
@@ -58,8 +59,9 @@ export default function Home() {
         </div>
       </header>
       <p className="lede">
-        Start a round, lock a mock wager, drink a Guinness so the cream hits the harp G,
-        then photograph the glass. Closest split takes the pot.
+        Start a round on this site from any phone with internet (5G is fine — no pub
+        Wi‑Fi required). Friends join with the room code. Closest cream line to the harp G
+        takes the mock pot.
       </p>
       <span className="mock-banner">{PAYMENTS.label} · {PAYMENTS.blurb}</span>
 
@@ -83,7 +85,7 @@ export default function Home() {
 
       <div className="card" style={{ marginTop: "1.25rem" }}>
         <h2>Join friends</h2>
-        <p className="muted">Got a room code? Enter it, or scan their QR.</p>
+        <p className="muted">Got a 6-character room code? Type it, or scan their QR.</p>
         <form
           className="stack"
           onSubmit={(e) => {
@@ -99,12 +101,12 @@ export default function Home() {
           <input
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
-            placeholder="7K2P"
-            maxLength={4}
+            placeholder="7K2P3M"
+            maxLength={ROOM_CODE_LENGTH}
             autoCapitalize="characters"
             aria-label="Room code"
           />
-          <button className="btn ghost" disabled={code.trim().length < 4}>
+          <button className="btn ghost" disabled={code.trim().length < ROOM_CODE_LENGTH}>
             Join round
           </button>
         </form>
