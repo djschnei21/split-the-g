@@ -91,7 +91,13 @@ export default function WagerPanel({
       <div className="card stack">
         <p className="eyebrow">Lock it in</p>
         <h2>
-          {room.wagerAmount} {room.wagerUnit} each
+          {room.wagerAmount}{" "}
+          {room.wagerUnit === "pints"
+            ? room.wagerAmount === 1
+              ? "pint"
+              : "pints"
+            : "mock sats"}{" "}
+          each
         </h2>
         <p className="muted">
           Pot would be{" "}
