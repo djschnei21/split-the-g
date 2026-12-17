@@ -14,6 +14,7 @@ const types = new Map([
   [".png", "image/png"],
   [".webmanifest", "application/manifest+json"],
   [".svg", "image/svg+xml"],
+  [".woff2", "font/woff2"],
   [".ico", "image/x-icon"],
 ]);
 
