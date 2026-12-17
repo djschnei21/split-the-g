@@ -52,24 +52,30 @@ export function SideBetPanel({ room, busy, onPropose, onRespond }: Props) {
   const groups = [
     ["Proposed", round.sideBets.filter((bet) => bet.status === "proposed")],
     ["Accepted", round.sideBets.filter((bet) => bet.status === "accepted")],
-    ["Closed", round.sideBets.filter((bet) => bet.status === "declined" || bet.status === "canceled" || bet.status === "voided" || bet.status === "settled")],
+    [
+      "Closed",
+      round.sideBets.filter(
+        (bet) =>
+          bet.status === "declined" || bet.status === "canceled" || bet.status === "voided" || bet.status === "settled",
+      ),
+    ],
   ] as const;
 
   return (
-    <section className="space-y-3" aria-label="Side bets">
-      <h2 className="text-xl font-semibold">Side bets</h2>
-      {mineLocked ? (
+    <section className="panel stack bets" aria-label="Side bets">
+      <h2>Side bets</h2>
+      {mineLocked && others.length > 0 ? (
         <form
-          className="space-y-3"
+          className="stack"
           onSubmit={(event) => {
             event.preventDefault();
             void propose();
           }}
         >
-          <label className="block text-sm">
+          <label>
             Opponent
-            <select className="mt-1 min-h-11 w-full rounded-xl border border-cream/30 bg-stout px-3" value={counterpartyId} onChange={(event) => setCounterpartyId(event.target.value)}>
-              <option value="">Choose</option>
+            <select value={counterpartyId} onChange={(event) => setCounterpartyId(event.target.value)}>
+              <option value="">Choose a player</option>
               {others.map((attempt) => (
                 <option key={attempt.playerId} value={attempt.playerId}>
                   {names(attempt.playerId)}
@@ -78,21 +84,31 @@ export function SideBetPanel({ room, busy, onPropose, onRespond }: Props) {
             </select>
           </label>
           <fieldset className="space-y-2">
-            <legend className="text-sm">Bet</legend>
-            <label className="flex min-h-11 items-center gap-2">
-              <input type="radio" name="bet-type" checked={betType === "head_to_head"} onChange={() => setBetType("head_to_head")} />
+            <legend>Bet</legend>
+            <label className="check">
+              <input
+                type="radio"
+                name="bet-type"
+                checked={betType === "head_to_head"}
+                onChange={() => setBetType("head_to_head")}
+              />
               Higher score wins
             </label>
-            <label className="flex min-h-11 items-center gap-2">
-              <input type="radio" name="bet-type" checked={betType === "score_threshold"} onChange={() => setBetType("score_threshold")} />
+            <label className="check">
+              <input
+                type="radio"
+                name="bet-type"
+                checked={betType === "score_threshold"}
+                onChange={() => setBetType("score_threshold")}
+              />
               Score threshold
             </label>
           </fieldset>
           {betType === "score_threshold" ? (
             <>
-              <label className="block text-sm">
+              <label>
                 Player
-                <select className="mt-1 min-h-11 w-full rounded-xl border border-cream/30 bg-stout px-3" value={targetId} onChange={(event) => setTargetId(event.target.value)}>
+                <select value={targetId} onChange={(event) => setTargetId(event.target.value)}>
                   <option value="">Choose</option>
                   {locked.map((attempt) => (
                     <option key={attempt.playerId} value={attempt.playerId}>
@@ -101,54 +117,93 @@ export function SideBetPanel({ room, busy, onPropose, onRespond }: Props) {
                   ))}
                 </select>
               </label>
-              <label className="block text-sm">
+              <label>
                 Threshold
-                <input className="mt-1 min-h-11 w-full rounded-xl border border-cream/30 bg-black/20 px-3" inputMode="decimal" value={threshold} onChange={(event) => setThreshold(event.target.value)} />
+                <input inputMode="decimal" value={threshold} onChange={(event) => setThreshold(event.target.value)} />
               </label>
+              <p className="muted">You win if this player meets or beats the threshold. Otherwise your opponent wins.</p>
             </>
           ) : null}
-          <label className="block text-sm">
+          <label>
             Stake ({room.settings.potUnitLabel})
-            <input className="mt-1 min-h-11 w-full rounded-xl border border-cream/30 bg-black/20 px-3" inputMode="decimal" value={stake} onChange={(event) => setStake(event.target.value)} />
+            <input
+              placeholder="Amount per player"
+              inputMode="decimal"
+              value={stake}
+              onChange={(event) => setStake(event.target.value)}
+            />
           </label>
-          {error ? <p className="text-gold" role="alert">{error}</p> : null}
-          <button type="submit" className="min-h-11 rounded-full bg-gold px-4 font-semibold text-stout disabled:opacity-50" disabled={busy}>
+          {error ? <p role="alert">{error}</p> : null}
+          <button type="submit" className="btn primary" disabled={busy}>
             Propose bet
           </button>
         </form>
       ) : (
-        <p>Lock in with Ready to bet before you propose.</p>
+        <p className="muted">
+          {mineLocked
+            ? "Waiting for another player to lock in."
+            : "Tap Ready to bet after your photo check to propose a bet."}
+        </p>
       )}
-      {groups.map(([label, bets]) => (
-        <div key={label}>
-          <h3 className="font-semibold">{label}</h3>
-          {bets.length === 0 ? <p className="text-sm text-cream/70">None</p> : null}
-          <ul className="space-y-2">
-            {bets.map((bet) => {
-              const sentence = bet.betType === "score_threshold" && bet.thresholdQ !== null && bet.targetPlayerId
-                ? `${names(bet.proposerPlayerId)} wins if ${names(bet.targetPlayerId)} ≥ ${formatScore(bet.thresholdQ)}; otherwise ${names(bet.counterpartyPlayerId)} wins`
-                : `${names(bet.proposerPlayerId)} vs ${names(bet.counterpartyPlayerId)}: higher score wins`;
-              const mine = bet.proposerPlayerId === room.viewerId;
-              const counter = bet.counterpartyPlayerId === room.viewerId;
-              return (
-                <li key={bet.id} className="rounded-xl border border-cream/15 p-3 text-sm">
-                  <p>{sentence}</p>
-                  <p>Stake {formatMinor(bet.stakeAmountMinor, room.settings.unitScale, room.settings.potUnitLabel)} each side. {bet.status}</p>
-                  {bet.status === "proposed" && counter ? (
-                    <div className="mt-2 flex gap-2">
-                      <button type="button" className="min-h-11 rounded-full bg-gold px-4 font-semibold text-stout" disabled={busy} onClick={() => void onRespond(bet.id, "accept")}>Accept</button>
-                      <button type="button" className="min-h-11 rounded-full border border-cream/40 px-4" disabled={busy} onClick={() => void onRespond(bet.id, "decline")}>Decline</button>
-                    </div>
-                  ) : null}
-                  {bet.status === "proposed" && mine ? (
-                    <button type="button" className="mt-2 min-h-11 rounded-full border border-cream/40 px-4" disabled={busy} onClick={() => void onRespond(bet.id, "cancel")}>Cancel bet</button>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+      {groups.map(
+        ([label, bets]) =>
+          bets.length > 0 && (
+            <div key={label} className="space-y-2">
+              <h3 className="eyebrow">
+                {label} · {bets.length}
+              </h3>
+              <ul className="space-y-2">
+                {bets.map((bet) => {
+                  const sentence =
+                    bet.betType === "score_threshold" && bet.thresholdQ !== null && bet.targetPlayerId
+                      ? `${names(bet.proposerPlayerId)} wins if ${names(bet.targetPlayerId)} ≥ ${formatScore(bet.thresholdQ)}; otherwise ${names(bet.counterpartyPlayerId)} wins`
+                      : `${names(bet.proposerPlayerId)} vs ${names(bet.counterpartyPlayerId)}: higher score wins`;
+                  const mine = bet.proposerPlayerId === room.viewerId;
+                  const counter = bet.counterpartyPlayerId === room.viewerId;
+                  return (
+                    <li key={bet.id} className="inset">
+                      <strong>{sentence}</strong>
+                      <p className="muted">
+                        Stake {formatMinor(bet.stakeAmountMinor, room.settings.unitScale, room.settings.potUnitLabel)} each
+                        side · {bet.status}
+                      </p>
+                      {bet.status === "proposed" && counter ? (
+                        <div className="actions mt-2">
+                          <button
+                            type="button"
+                            className="btn primary"
+                            disabled={busy}
+                            onClick={() => void onRespond(bet.id, "accept")}
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={busy}
+                            onClick={() => void onRespond(bet.id, "decline")}
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      ) : null}
+                      {bet.status === "proposed" && mine ? (
+                        <button
+                          type="button"
+                          className="btn mt-2"
+                          disabled={busy}
+                          onClick={() => void onRespond(bet.id, "cancel")}
+                        >
+                          Cancel bet
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ),
+      )}
     </section>
   );
 }

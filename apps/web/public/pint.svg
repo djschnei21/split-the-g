@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1424" height="1144" viewBox="0 0 356 286" fill="none">
+  <defs>
+    <linearGradient id="glass">
+      <stop stop-color="#c4945c"/><stop offset=".13" stop-color="#fff9db"/>
+      <stop offset=".37" stop-color="#bd9967"/><stop offset=".57" stop-color="#f2dda0"/>
+      <stop offset=".85" stop-color="#ba8d52"/><stop offset="1" stop-color="#fff6d8"/>
+    </linearGradient>
+    <linearGradient id="stout" x2=".12" y2="1">
+      <stop stop-color="#6f371a"/><stop offset=".15" stop-color="#331d14"/>
+      <stop offset=".34" stop-color="#1e1711"/><stop offset=".9" stop-color="#18130f"/>
+      <stop offset="1" stop-color="#502613"/>
+    </linearGradient>
+    <linearGradient id="foam" x2=".1" y2="1">
+      <stop stop-color="#fff9d7"/><stop offset=".75" stop-color="#f1d59c"/>
+      <stop offset="1" stop-color="#d29d61"/>
+    </linearGradient>
+    <path id="ray" d="M178 134 171 24h14z"/>
+    <g id="rays" fill="#3d7b58">
+      <use href="#ray"/><use href="#ray" transform="rotate(15 178 144)"/>
+      <use href="#ray" transform="rotate(30 178 144)"/><use href="#ray" transform="rotate(45 178 144)"/>
+      <use href="#ray" transform="rotate(60 178 144)"/><use href="#ray" transform="rotate(75 178 144)"/>
+    </g>
+    <path id="glint" d="M0-15C1-4 4-1 11 0 4 1 1 4 0 15-1 4-4 1-11 0-4-1-1-4 0-15Z"/>
+    <g id="spark">
+      <use href="#glint" fill="#ffd16a"/>
+      <use href="#glint" transform="translate(14 -13) scale(.42)" fill="#fff1ca"/>
+    </g>
+    <path id="body" d="M104 33C103 90 131 169 131 253Q131 266 178 266T225 253C225 169 253 90 252 33Z"/>
+  </defs>
+  <circle cx="178" cy="144" r="120" fill="#205640"/>
+  <g opacity=".56">
+    <use href="#rays"/><use href="#rays" transform="rotate(90 178 144)"/>
+    <use href="#rays" transform="rotate(180 178 144)"/><use href="#rays" transform="rotate(270 178 144)"/>
+  </g>
+  <g stroke="#e8b55e">
+    <circle cx="178" cy="144" r="125" opacity=".45"/>
+    <circle cx="178" cy="144" r="132" stroke-dasharray="1 7" stroke-linecap="round" stroke-width="2" opacity=".52"/>
+  </g>
+  <ellipse cx="178" cy="262" rx="85" ry="11" fill="#071d16"/>
+  <use href="#body" stroke="#0a221b" stroke-width="13"/>
+  <use href="#body" fill="url(#glass)" stroke="#fff1c9" stroke-width="3"/>
+  <path d="M108 37C109 98 135 170 135 245Q178 255 221 245C221 170 247 98 248 37Z" fill="url(#stout)"/>
+  <path d="M106 34Q178 54 250 34L247 71Q178 87 109 71Z" fill="url(#foam)"/>
+  <ellipse cx="178" cy="33" rx="74" ry="13" fill="#ffefc6" stroke="#fff8df" stroke-width="3"/>
+  <path d="M117 32C136 20 211 21 236 32C207 26 147 27 117 32Z" fill="#fffdf0"/>
+  <g fill="#ffe8ad" opacity=".55">
+    <circle cx="127" cy="80" r="2"/><circle cx="138" cy="82" r="1"/>
+    <circle cx="154" cy="83" r="1.3"/><circle cx="169" cy="84" r="1"/>
+    <circle cx="210" cy="84" r="1.6"/><circle cx="223" cy="83" r="1"/>
+    <circle cx="146" cy="90" r=".8"/><circle cx="217" cy="92" r=".9"/>
+  </g>
+  <path d="M114 43Q119 45 131 46C130 68 134 96 141 136C126 89 121 84 114 43Z" fill="#fff9dc" opacity=".23"/>
+  <path d="M119 56Q123 81 128 99M130 107l2 8" stroke="#fff7d5" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+  <path d="M239 47Q228 122 214 179Q224 117 229 48Z" fill="#fff1cc" opacity=".14"/>
+  <path d="M228 118Q231 106 233 94M144 192Q147 211 147 235M208 238Q209 220 212 200" stroke="#fff0c1" opacity=".34" stroke-width="3" stroke-linecap="round"/>
+  <path d="M141 255Q178 264 215 255" stroke="#fff7dc" stroke-width="3" stroke-linecap="round"/>
+  <path d="M205 122H200C197 111 191 106 181 106C168 106 162 119 162 140C162 162 169 173 181 173C186 173 190 171 191 169V150C191 146 188 145 180 145V139H212V145C208 145 206 146 206 150V170C199 175 189 179 179 179C156 179 144 163 144 141C144 119 157 100 181 100C190 100 196 103 200 105L202 101H205Z" fill="#fff1cc"/>
+  <path d="M44 142H312" stroke="#161009" stroke-width="5" opacity=".55" stroke-dasharray="7 5"/>
+  <path d="M44 142H312" stroke="#ffbf43" stroke-width="2.8" stroke-dasharray="7 5"/>
+  <path d="M24 133 39 142 24 151ZM332 133 317 142 332 151Z" fill="#ffbf43"/>
+  <use href="#spark" transform="translate(68 72) scale(1.18)"/>
+  <use href="#spark" transform="translate(290 199)"/>
+  <use href="#glint" transform="translate(85 209) scale(.75)" fill="#ffcd68"/>
+  <use href="#glint" transform="translate(278 58) scale(.88)" fill="#fff1ca"/>
+  <g stroke="#ffca63" stroke-width="3.5" stroke-linecap="round">
+    <path d="m44 100 22 10m-28 2 14 4m-9 64 19-7m-4 12 11-6M313 90l-21 15m25-3-11 6"/>
+  </g>
+</svg>
