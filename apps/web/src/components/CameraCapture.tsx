@@ -1,7 +1,22 @@
+import { MAX_IMAGE_BYTES } from "@split-the-g/shared";
 import { Camera, Flashlight, ShieldCheck, Smartphone, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { containRect, type Box } from "../lib/nudge-geometry";
-import { beginCamera, type CameraPhase, type CameraSession, type CaptureFrame } from "../lib/camera";
+import {
+  beginCamera,
+  CameraError,
+  captureFrameFromBitmap,
+  type CameraPhase,
+  type CameraSession,
+  type CaptureFrame,
+} from "../lib/camera";
 import { cameraEnvironmentIssue, inAppBrowserHint } from "../lib/browser-env";
 import {
   classifyTilt,
@@ -18,6 +33,9 @@ type Props = {
   onShot: (shot: CaptureFrame) => Promise<void>;
 };
 
+/** A held shutter opens the tester file picker. A shorter press stays the live shutter. */
+export const SHUTTER_HOLD_MS = 600;
+
 export function CameraCapture({ title, retain, busy, onShot }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -30,8 +48,12 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
   const [torchNote, setTorchNote] = useState<string | null>(null);
   const [tilt, setTilt] = useState<TiltView | null>(null);
   const [guide, setGuide] = useState<Box | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const holdStarted = useRef<number | null>(null);
+  const suppressClick = useRef(false);
   const browserHint = inAppBrowserHint(navigator.userAgent);
   const showVideo = phase?.phase === "live" || phase?.phase === "resume" || phase?.phase === "stalled";
+  const showShutter = phase?.phase === "live" || phase?.phase === "stalled";
 
   useEffect(() => {
     return () => {
@@ -83,6 +105,80 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
       close();
       window.scrollTo(0, 0);
       await onShot(shot);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Couldn't read photo. Please snap again.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function armHold() {
+    if (import.meta.env.PROD || busy || checking) return;
+    holdStarted.current = performance.now();
+  }
+
+  function finishHold() {
+    const started = holdStarted.current;
+    holdStarted.current = null;
+    if (import.meta.env.PROD || started === null || busy || checking) return;
+    if (performance.now() - started < SHUTTER_HOLD_MS) return;
+    suppressClick.current = true;
+    fileRef.current?.click();
+  }
+
+  function onShutterPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
+    armHold();
+  }
+
+  function onShutterPointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
+    finishHold();
+  }
+
+  function onShutterKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.repeat || (event.key !== " " && event.key !== "Enter")) return;
+    armHold();
+  }
+
+  function onShutterKeyUp(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key !== " " && event.key !== "Enter") return;
+    finishHold();
+  }
+
+  function onShutterClick() {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    void snap();
+  }
+
+  async function onPickedFile(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0] ?? null;
+    input.value = "";
+    if (import.meta.env.PROD || !file || busy || checking) return;
+    setChecking(true);
+    setError(null);
+    try {
+      if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
+        throw new CameraError("Couldn't read photo. Please snap again.");
+      }
+      let bitmap: ImageBitmap;
+      try {
+        bitmap = await createImageBitmap(file);
+      } catch {
+        throw new CameraError("Couldn't read photo. Please snap again.");
+      }
+      try {
+        const shot = await captureFrameFromBitmap(bitmap, { retain });
+        close();
+        window.scrollTo(0, 0);
+        await onShot(shot);
+      } finally {
+        bitmap.close();
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Couldn't read photo. Please snap again.");
     } finally {
@@ -200,10 +296,39 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
           Tap to resume
         </button>
       ) : null}
-      {phase?.phase === "live" || phase?.phase === "stalled" ? (
-        <button type="button" className="btn primary" onClick={() => void snap()} disabled={busy || checking}>
-          <Camera /> Snap the pint
-        </button>
+      {showShutter ? (
+        <>
+          {import.meta.env.PROD ? null : (
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,.jpg,.jpeg"
+              hidden
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(event) => void onPickedFile(event)}
+            />
+          )}
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy || checking}
+            onPointerDown={onShutterPointerDown}
+            onPointerUp={onShutterPointerUp}
+            onPointerLeave={() => {
+              holdStarted.current = null;
+            }}
+            onPointerCancel={() => {
+              holdStarted.current = null;
+            }}
+            onKeyDown={onShutterKeyDown}
+            onKeyUp={onShutterKeyUp}
+            onContextMenu={(event) => event.preventDefault()}
+            onClick={onShutterClick}
+          >
+            <Camera /> Snap the pint
+          </button>
+        </>
       ) : null}
       {showVideo ? (
         <div className="actions">
