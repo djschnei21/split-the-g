@@ -55,10 +55,14 @@ export function ProofOverlayCanvas({ source, imageWidth, imageHeight, inputs, pr
     const accepted = inputs.approvedY ?? inputs.detectedY;
     drawLine(ctx, box, inputs.targetY, "#ffc455");
     drawLine(ctx, box, inputs.detectedY, "#5ec8ff");
-    ctx.setLineDash([18, 6]);
-    drawLine(ctx, box, accepted, "#fff3d8");
-    ctx.setLineDash([9, 15]);
-    drawLine(ctx, box, proposedY, "#ff7a59");
+    if (accepted !== inputs.detectedY) {
+      ctx.setLineDash([18, 6]);
+      drawLine(ctx, box, accepted, "#fff3d8");
+    }
+    if (proposedY !== accepted) {
+      ctx.setLineDash([9, 15]);
+      drawLine(ctx, box, proposedY, "#ff7a59");
+    }
   }, [source, imageWidth, imageHeight, inputs, proposedY, size]);
 
   function yFromEvent(event: PointerEvent<HTMLCanvasElement>): number {
@@ -93,8 +97,8 @@ export function ProofOverlayCanvas({ source, imageWidth, imageHeight, inputs, pr
       <ul className="line-key grid grid-cols-2 gap-2">
         <li className="target">Target</li>
         <li className="measured">Measured</li>
-        <li className="accepted">Accepted</li>
-        <li className="proposed">Proposed</li>
+        {current !== inputs.detectedY && <li className="accepted">Accepted</li>}
+        {proposedY !== current && <li className="proposed">Proposed</li>}
       </ul>
       <div className="actions">
         <button

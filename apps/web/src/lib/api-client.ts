@@ -8,7 +8,7 @@ import {
   type RoomSnapshot,
 } from "@split-the-g/shared";
 
-export type GlassPlacement = { glassTop: number; glassBottom: number; suggestedY: number };
+export type GlassPlacement = ReturnType<typeof glassPlacementSchema.parse>;
 
 export type SideBetBody = ReturnType<typeof sideBetBodySchema.parse>;
 

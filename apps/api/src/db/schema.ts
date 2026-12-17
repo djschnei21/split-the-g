@@ -81,6 +81,9 @@ export const attempts = sqliteTable("attempts", {
   proposalHostId: text("proposal_host_id"),
   nudgeCount: integer("nudge_count").notNull().default(0),
   targetGlassT: real("target_glass_t"),
+  beforeSeamT: real("before_seam_t"),
+  beforeBarT: real("before_bar_t"),
+  letterT: real("letter_t"),
 }, (t) => [
   uniqueIndex("attempts_round_player_uidx").on(t.roundId, t.playerId),
 ]);

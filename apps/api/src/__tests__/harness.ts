@@ -21,7 +21,7 @@ export function geometry(detectedY: number) {
   return {
     glassBox: { x1: 0.2, y1: 0.1, x2: 0.8, y2: 0.95, confidence: 0.9 },
     gBox: { x1: 0.4, y1: 0.42, x2: 0.6, y2: 0.52, confidence: 0.9 },
-    barBox: { x1: 0.42, y1: 0.475, x2: 0.58, y2: 0.485, confidence: 0.9 },
+    barBox: { x1: 0.42, y1: 0.48, x2: 0.58, y2: 0.49, confidence: 0.9 },
     harpBox: null,
     wordmarkBox: null,
     detectedY,

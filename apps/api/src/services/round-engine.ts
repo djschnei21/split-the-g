@@ -15,8 +15,12 @@ import {
   parseNickname,
   roomExpiresAt,
   RoomLedgerAdapter,
+  scoreInputsFromPair,
+  ScoringError,
   SettlementError,
   UnitError,
+  type AfterOk,
+  type GlassReference,
   type PayoutMode,
   type ScoringVariant,
   type SettlementParticipant,
@@ -103,15 +107,9 @@ type AttemptRow = {
   proposal_host_id: string | null;
   nudge_count: number;
   target_glass_t: number | null;
-};
-
-type ScoreWrite = {
-  scoreQ: number;
-  targetY: number;
-  gHeight: number;
-  detectedY: number;
-  nudgeMinY: number;
-  nudgeMaxY: number;
+  before_seam_t: number | null;
+  before_bar_t: number | null;
+  letter_t: number | null;
 };
 
 export class RoundEngine {
@@ -361,7 +359,7 @@ export class RoundEngine {
 
   admitSnap(code: string, tokenHash: string, commandId: string, roundId: string, phase: "before" | "after"):
     | { kind: "replay"; roomId: string; playerId: string }
-    | { kind: "ready"; roomId: string; playerId: string; variant: ScoringVariant; targetGlassT: number | null; job: SnapJob } {
+    | { kind: "ready"; roomId: string; playerId: string; variant: ScoringVariant; job: SnapJob } {
     const route = phase === "before" ? "rounds.before" : "rounds.after";
     const key = actionKey(route, [roundId], null, true);
     const ready = immediate(this.deps.sqlite, () => {
@@ -372,7 +370,6 @@ export class RoundEngine {
           roomId: room.id,
           playerId: player.id,
           variant: room.scoring_variant as ScoringVariant,
-          targetGlassT: null,
         };
       }
       const round = this.currentRound(room, roundId);
@@ -387,15 +384,8 @@ export class RoundEngine {
         const existing = this.attempt(round.id, player.id);
         if (!existing || existing.wager_locked !== 1) throw new CommandError("FORBIDDEN");
         if (existing.after_submitted === 1) throw new CommandError("ALREADY_SUBMITTED");
-        return {
-          replay: false as const,
-          roomId: room.id,
-          playerId: player.id,
-          variant: round.scoring_variant,
-          targetGlassT: existing.target_glass_t,
-        };
       }
-      return { replay: false as const, roomId: room.id, playerId: player.id, variant: round.scoring_variant, targetGlassT: null };
+      return { replay: false as const, roomId: room.id, playerId: player.id, variant: round.scoring_variant };
     });
     if (ready.replay) return { kind: "replay", roomId: ready.roomId, playerId: ready.playerId };
     const job = this.deps.jobs.tryAdd(roundId, ready.playerId, phase);
@@ -405,7 +395,6 @@ export class RoundEngine {
       roomId: ready.roomId,
       playerId: ready.playerId,
       variant: ready.variant,
-      targetGlassT: ready.targetGlassT,
       job,
     };
   }
@@ -416,7 +405,7 @@ export class RoundEngine {
     commandId: string,
     job: SnapJob,
     isGuinness00: boolean,
-    glassT: number | null,
+    reference: GlassReference,
   ): Mutation {
     if (!this.deps.jobs.fresh(job)) throw new CommandError("CV_UNAVAILABLE");
     const { roundId } = job;
@@ -431,20 +420,23 @@ export class RoundEngine {
         `INSERT INTO attempts (
           id, round_id, player_id, before_verified, before_verified_at, is_guinness_00,
           wager_locked, wager_amount_minor, after_submitted, dispute_status, nudge_count,
-          target_glass_t
-        ) VALUES (?, ?, ?, 1, ?, ?, 0, 0, 0, 'none', 0, ?)`,
+          target_glass_t, before_seam_t, before_bar_t, letter_t
+        ) VALUES (?, ?, ?, 1, ?, ?, 0, 0, 0, 'none', 0, ?, ?, ?, ?)`,
         randomUUID(),
         round.id,
         player.id,
         now,
         isGuinness00 ? 1 : 0,
-        glassT,
+        reference.targetT,
+        reference.seamT,
+        reference.barT,
+        reference.letterT,
       );
       return bumpVersion(this.deps.sqlite, room.id, room.version);
     });
   }
 
-  completeAfter(code: string, tokenHash: string, commandId: string, job: SnapJob, score: ScoreWrite): Mutation {
+  completeAfter(code: string, tokenHash: string, commandId: string, job: SnapJob, geometry: AfterOk["geometry"]): Mutation {
     if (!this.deps.jobs.fresh(job)) throw new CommandError("CV_UNAVAILABLE");
     const { roundId } = job;
     const key = actionKey("rounds.after", [roundId], null, true);
@@ -454,6 +446,19 @@ export class RoundEngine {
       const existing = this.attempt(round.id, player.id);
       if (!existing || existing.wager_locked !== 1) throw new CommandError("FORBIDDEN");
       if (existing.after_submitted === 1) throw new CommandError("ALREADY_SUBMITTED");
+      let score;
+      try {
+        const inputs = scoreInputsFromPair({
+          targetT: existing.target_glass_t,
+          seamT: existing.before_seam_t,
+          barT: existing.before_bar_t,
+          letterT: existing.letter_t,
+        }, geometry, round.scoring_variant);
+        score = { ...inputs, scoreQ: computeSplitScore(inputs).scoreQ };
+      } catch (err) {
+        if (err instanceof ScoringError) throw new CommandError(err.reasonCode);
+        throw err;
+      }
       const now = this.deps.now();
       const updated = run(
         this.deps.sqlite,
@@ -794,6 +799,7 @@ export class RoundEngine {
       run(
         this.deps.sqlite,
         `UPDATE attempts SET
+          target_glass_t = NULL, before_seam_t = NULL, before_bar_t = NULL, letter_t = NULL,
           target_y = NULL, g_height = NULL, detected_y = NULL, nudge_min_y = NULL, nudge_max_y = NULL,
           approved_y = NULL, proposed_y = NULL, proposal_expires_at = NULL, proposal_host_id = NULL,
           dispute_status = 'none'
@@ -821,6 +827,10 @@ export class RoundEngine {
       this.requireVersion(room, expectedVersion);
       const round = this.currentRound(room, roundId);
       if (round.status !== "BEFORE_SNAP") throw new CommandError("WRONG_PHASE");
+      run(this.deps.sqlite,
+        "UPDATE attempts SET target_glass_t = NULL, before_seam_t = NULL, before_bar_t = NULL, letter_t = NULL WHERE round_id = ?",
+        round.id,
+      );
       run(
         this.deps.sqlite,
         "UPDATE side_bets SET status = 'canceled' WHERE round_id = ? AND status IN ('proposed', 'accepted')",

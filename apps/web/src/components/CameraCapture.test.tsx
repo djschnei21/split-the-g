@@ -9,7 +9,8 @@ describe("CameraCapture", () => {
   it("does not open the camera until the button is pressed", () => {
     const getUserMedia = vi.fn(async () => new Promise(() => undefined));
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
-    render(<CameraCapture title="Full pint check" retain={false} busy={false} onShot={async () => undefined} />);
+    render(<CameraCapture title="Full pint check" after={false} busy={false} onShot={async () => undefined} />);
+    expect(screen.getByText("Photo 1 of 2")).toBeTruthy();
     expect(getUserMedia).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Open camera" }));
     expect(getUserMedia).toHaveBeenCalledOnce();
@@ -23,9 +24,10 @@ describe("CameraCapture", () => {
     });
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
     const { container } = render(
-      <CameraCapture title="Photograph the split" retain busy={false} onShot={async () => undefined} />,
+      <CameraCapture title="Photograph the split" after retake busy={false} onShot={async () => undefined} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open camera" }));
+    expect(screen.getByText("Photo 2 of 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retake photo" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/permission/i);
     expect(container.querySelector("input[type=file]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry camera" }));
@@ -95,7 +97,7 @@ describe("CameraCapture", () => {
     });
     await waitFor(() => expect(onShot).toHaveBeenCalledOnce());
     const shot = onShot.mock.calls[0]?.[0];
-    expect(shot?.canvas).toBeNull();
+    expect(shot?.canvas).toBeInstanceOf(HTMLCanvasElement);
     expect(Array.from(shot?.bytes ?? [])).toEqual(Array.from(jpeg));
   });
 });
@@ -119,7 +121,7 @@ async function renderLive(onShot: (shot: CaptureFrame) => Promise<void>) {
       })),
     },
   });
-  const view = render(<CameraCapture title="Full pint check" retain={false} busy={false} onShot={onShot} />);
+  const view = render(<CameraCapture title="Full pint check" after={false} busy={false} onShot={onShot} />);
   fireEvent.click(screen.getByRole("button", { name: "Open camera" }));
   await screen.findByRole("button", { name: "Snap the pint" });
   return view;

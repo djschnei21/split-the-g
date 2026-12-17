@@ -96,7 +96,7 @@ test("keeps room edits through a join and supports individually revealed scores"
   await page.getByRole("button", { name: "Keep" }).click();
   await page.getByRole("button", { name: "Start round" }).click();
   await page.getByRole("button", { name: "Open camera" }).click();
-  const guide = page.locator(".guide-frame");
+  const guide = page.locator(".guide svg");
   await expect(guide).toBeVisible();
   expect(await guide.evaluate((el) => el.clientHeight > el.clientWidth)).toBe(true);
   await expect(page.getByRole("button", { name: "Check phone tilt" })).toBeVisible();

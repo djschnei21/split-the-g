@@ -173,9 +173,10 @@ export {
   rawScoreForDistance,
   scoreInputsFromGeometry,
   scoreInputsFromGlassTarget,
+  scoreInputsFromPair,
   scoreQFromDistance,
 } from "./scoring.js";
-export type { SplitScore } from "./scoring.js";
+export type { GlassReference, SplitScore } from "./scoring.js";
 export {
   RoomLedgerAdapter,
   SettlementError,

@@ -1,46 +1,37 @@
 import {
   afterResponseSchema,
   beforeResponseSchema,
-  computeSplitScore,
   cvHealthSchema,
   JPEG_MEDIA_TYPE,
   RETAKE_CODES,
   SCORING_VARIANT_HEADER,
-  scoreInputsFromGeometry,
-  ScoringError,
+  type AfterOk,
   type ApiErrorCode,
   type CvBackend,
-  type ScoreInputs,
+  type GlassReference,
   type ScoringVariant,
 } from "@split-the-g/shared";
 import { CV_TIMEOUT_MS, MAX_CV_RESPONSE_BYTES } from "../limits.js";
 
-export type GlassPlacement = { glassTop: number; glassBottom: number; suggestedY: number };
+export type GlassPlacement = { glassTop: number; glassBottom: number; suggestedY: number; snapped: boolean };
 
 export type CvOutcome =
-  | { ok: true; kind: "before"; isGuinness00: boolean; placement: GlassPlacement | null }
-  | {
-      ok: true;
-      kind: "after";
-      inputs: ScoreInputs;
-      scoreQ: number;
-      glassTop: number;
-      glassBottom: number;
-      detectedY: number;
-    }
+  | { ok: true; kind: "before"; isGuinness00: boolean; placement: GlassPlacement | null; reference: GlassReference }
+  | { ok: true; kind: "after"; geometry: AfterOk["geometry"] }
   | { ok: false; code: ApiErrorCode };
 
 function placementOf(value: {
   glassTop?: number;
   glassBottom?: number;
   suggestedY?: number;
+  snapped?: boolean;
 }): GlassPlacement | null {
   const { glassTop, glassBottom, suggestedY } = value;
   if (glassTop === undefined || glassBottom === undefined || suggestedY === undefined) return null;
   if (!(glassBottom > glassTop)) return null;
   const fraction = (suggestedY - glassTop) / (glassBottom - glassTop);
   if (!(fraction >= 0 && fraction <= 1)) return null;
-  return { glassTop, glassBottom, suggestedY };
+  return { glassTop, glassBottom, suggestedY, snapped: value.snapped === true };
 }
 
 const RETAKES = new Set<string>(RETAKE_CODES);
@@ -91,32 +82,31 @@ export async function postCv(opts: {
       if (!parsed.success || !parsed.data.ok || !("verified" in parsed.data)) {
         return { ok: false, code: "CV_UNAVAILABLE" };
       }
+      const placement = placementOf(parsed.data);
+      if (parsed.data.glassTop !== undefined && (!placement || parsed.data.seamT === undefined)) {
+        return { ok: false, code: "CV_UNAVAILABLE" };
+      }
+      const targetT = placement
+        ? (placement.suggestedY - placement.glassTop) / (placement.glassBottom - placement.glassTop)
+        : null;
       return {
         ok: true,
         kind: "before",
         isGuinness00: parsed.data.isGuinness00,
-        placement: placementOf(parsed.data),
+        placement,
+        reference: {
+          targetT,
+          barT: placement?.snapped ? targetT : null,
+          seamT: parsed.data.seamT ?? null,
+          letterT: parsed.data.letterT ?? null,
+        },
       };
     }
     const parsed = afterResponseSchema.safeParse(json);
     if (!parsed.success || !parsed.data.ok || !("geometry" in parsed.data)) {
       return { ok: false, code: "CV_UNAVAILABLE" };
     }
-    try {
-      const inputs = scoreInputsFromGeometry(parsed.data.geometry, opts.variant);
-      return {
-        ok: true,
-        kind: "after",
-        inputs,
-        scoreQ: computeSplitScore(inputs).scoreQ,
-        glassTop: parsed.data.geometry.glassBox.y1,
-        glassBottom: parsed.data.geometry.glassBox.y2,
-        detectedY: parsed.data.geometry.detectedY,
-      };
-    } catch (err) {
-      if (err instanceof ScoringError) return { ok: false, code: err.reasonCode };
-      return { ok: false, code: "CV_UNAVAILABLE" };
-    }
+    return { ok: true, kind: "after", geometry: parsed.data.geometry };
   } catch {
     return { ok: false, code: "CV_UNAVAILABLE" };
   } finally {

@@ -254,7 +254,7 @@ export function RoomPage() {
       {round?.status === "BEFORE_SNAP" ? (
         <>
           {!mine ? (
-            <CameraCapture title="Full pint check" retain busy={busy} onShot={(shot) => onShot("before", shot)} />
+            <CameraCapture title="Full pint check" after={false} retake={!!error} busy={busy} onShot={(shot) => onShot("before", shot)} />
           ) : null}
           {aim && aim.roundId === round.id && !mine?.wagerLocked ? (
             <TargetBar
@@ -263,6 +263,8 @@ export function RoomPage() {
               imageHeight={aim.height}
               glassTop={aim.glassTop}
               glassBottom={aim.glassBottom}
+              snapped={aim.snapped && aim.y === aim.suggestedY}
+              variant={settings.scoringVariant}
               y={aim.y}
               busy={busy}
               onY={(y) => {
@@ -394,7 +396,7 @@ export function RoomPage() {
           ) : null}
           {isSpectator(snapshot) ? <p className="notice">You're watching this round.</p> : null}
           {mine?.wagerLocked && !mine.afterSubmitted ? (
-            <CameraCapture title="Photograph the split" retain busy={busy} onShot={(shot) => onShot("after", shot)} />
+            <CameraCapture title="Photograph the split" after retake={!!error} busy={busy} onShot={(shot) => onShot("after", shot)} />
           ) : null}
           {mine?.afterSubmitted && round.simultaneousReveal ? (
             <p className="success" role="status">

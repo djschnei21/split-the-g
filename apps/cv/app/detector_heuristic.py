@@ -41,7 +41,7 @@ def _mask(rgb: np.ndarray, color: tuple[int, int, int]) -> np.ndarray:
 
 
 def painted_glass(rgb: np.ndarray) -> bool:
-    return bool(_mask(rgb, MARKER_COLORS[CLASS_GLASS]).any())
+    return _bbox(_mask(rgb, MARKER_COLORS[CLASS_GLASS])) is not None
 
 
 def _bbox(mask: np.ndarray) -> tuple[Box, int] | None:
@@ -58,10 +58,7 @@ class HeuristicDetector:
     def detect_landmarks(self, rgb: np.ndarray) -> list[Detection]:
         glass = _bbox(_mask(rgb, MARKER_COLORS[CLASS_GLASS]))
         if glass is None:
-            from app.detector_photo import landmarks_for_pint, read_contrast_pint
-
-            pint = read_contrast_pint(rgb)
-            return [] if pint is None else landmarks_for_pint(pint)
+            return []
         found: list[Detection] = []
         glass_box, _count = glass
         found.append(Detection(CLASS_GLASS, MARKER_CONFIDENCE, glass_box))

@@ -29,7 +29,8 @@ import {
 
 type Props = {
   title: string;
-  retain: boolean;
+  after: boolean;
+  retake?: boolean;
   busy: boolean;
   onShot: (shot: CaptureFrame) => Promise<void>;
 };
@@ -41,7 +42,7 @@ export const SHUTTER_HOLD_MS = 600;
 const BOWL =
   "M26 24C18 62 10 100 22 146C30 174 42 186 60 188C78 186 90 174 98 146C110 100 102 62 94 24C86 14 34 14 26 24Z";
 
-export function CameraCapture({ title, retain, busy, onShot }: Props) {
+export function CameraCapture({ title, after, retake, busy, onShot }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const maskId = `pint-cut-${useId().replace(/:/g, "")}`;
   const boxRef = useRef<HTMLDivElement>(null);
@@ -107,7 +108,7 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
     if (!session || busy || checking) return;
     setChecking(true);
     try {
-      const shot = await session.capture({ retain });
+      const shot = await session.capture({ retain: true });
       close();
       window.scrollTo(0, 0);
       await onShot(shot);
@@ -178,7 +179,7 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
         throw new CameraError("Couldn't read photo. Please snap again.");
       }
       try {
-        const shot = await captureFrameFromBitmap(bitmap, { retain });
+        const shot = await captureFrameFromBitmap(bitmap, { retain: true });
         close();
         window.scrollTo(0, 0);
         await onShot(shot);
@@ -240,7 +241,7 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
     <section className={`panel stack camera ${showVideo ? "live" : ""}`} aria-label={title}>
       <div className="row">
         <div>
-          <p className="eyebrow">Photo {retain ? "2" : "1"} of 2</p>
+          <p className="eyebrow">Photo {after ? "2" : "1"} of 2</p>
           <h2>{title}</h2>
         </div>
         {showVideo ? (
@@ -253,10 +254,10 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
       </div>
       <p className="muted">
         {showVideo
-          ? retain
+          ? after
             ? "Fit the glass inside the outline again. A small shift or tilt is fine."
             : "Fit the whole glass inside the outline."
-          : `${retain ? "Take your sip, then set the glass down." : "Set a full, settled pint on a flat table."} Face the logo toward you and show the whole glass.`}
+          : `${after ? "Set the glass down after your sip." : "Set a full, settled pint on a flat table."} Show the whole glass, with the G facing you if printed.`}
       </p>
       {browserHint ? <p className="notice">{browserHint}</p> : null}
       {cameraEnvironmentIssue() && !phase ? <p className="notice">{cameraEnvironmentIssue()}</p> : null}
@@ -300,7 +301,7 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
       ) : null}
       {!showVideo && phase?.phase !== "opening" ? (
         <button type="button" className="btn primary" onClick={open} disabled={busy || checking}>
-          <Camera /> {checking ? "Checking photo…" : phase?.phase === "error" ? "Retry camera" : "Open camera"}
+          <Camera /> {checking ? "Checking photo…" : phase?.phase === "error" ? "Retry camera" : retake ? "Retake photo" : "Open camera"}
         </button>
       ) : null}
       {phase?.phase === "opening" ? (
