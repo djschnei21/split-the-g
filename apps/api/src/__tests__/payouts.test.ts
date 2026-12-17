@@ -377,11 +377,22 @@ describe("payouts", () => {
     if (!attempt) throw new Error("attempt missing");
     const nudgeUrl = `/api/rooms/${opened.code}/rounds/${round.roundId}/attempts/${attempt.id}/nudge`;
     const voteUrl = `/api/rooms/${opened.code}/rounds/${round.roundId}/attempts/${attempt.id}/nudge-vote`;
+    const otherRound = randomUUID();
+    const wrongNudge = await call(lab.app, "POST", nudgeUrl.replace(round.roundId, otherRound), {
+      token: guest.token,
+      body: { proposalIndex: 1, nudgedLineYNorm: 0.49 },
+    });
+    expect(wrongNudge.statusCode).toBe(404);
     const proposed = bodyOf(await call(lab.app, "POST", nudgeUrl, {
       token: guest.token,
       body: { proposalIndex: 1, nudgedLineYNorm: 0.49 },
     }), 200);
     expect(proposed.room.round?.attempts.find((item) => item.id === attempt.id)?.proposal?.votesNeeded).toBe(2);
+    const wrongVote = await call(lab.app, "POST", voteUrl.replace(round.roundId, otherRound), {
+      token: host.token,
+      body: { proposalIndex: 1, vote: "approve" },
+    });
+    expect(wrongVote.statusCode).toBe(404);
     const selfVote = await call(lab.app, "POST", voteUrl, {
       token: guest.token,
       body: { proposalIndex: 1, vote: "approve" },

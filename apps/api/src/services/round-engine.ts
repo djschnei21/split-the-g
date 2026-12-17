@@ -582,10 +582,10 @@ export class RoundEngine {
     });
   }
 
-  nudge(code: string, tokenHash: string, commandId: string, attemptId: string, proposalIndex: 1 | 2, nudgedLineYNorm: number): Mutation {
-    const key = actionKey("disputes.nudge", [attemptId], { proposalIndex, nudgedLineYNorm });
+  nudge(code: string, tokenHash: string, commandId: string, roundId: string, attemptId: string, proposalIndex: 1 | 2, nudgedLineYNorm: number): Mutation {
+    const key = actionKey("disputes.nudge", [roundId, attemptId], { proposalIndex, nudgedLineYNorm });
     return this.mutate(code, tokenHash, commandId, key, ({ room, player }) => {
-      const located = this.locateAttempt(room, attemptId);
+      const located = this.locateAttempt(room, roundId, attemptId);
       if (located.round.status !== "REVIEW" || located.round.review_started_at === null) throw new CommandError("WRONG_PHASE");
       if (this.deps.now() >= located.round.review_started_at + REVIEW_WINDOW_MS) throw new CommandError("WRONG_PHASE");
       const row = located.attempt;
@@ -617,10 +617,10 @@ export class RoundEngine {
     });
   }
 
-  vote(code: string, tokenHash: string, commandId: string, attemptId: string, proposalIndex: 1 | 2, vote: "approve" | "reject"): Mutation {
-    const key = actionKey("disputes.vote", [attemptId], { proposalIndex, vote });
+  vote(code: string, tokenHash: string, commandId: string, roundId: string, attemptId: string, proposalIndex: 1 | 2, vote: "approve" | "reject"): Mutation {
+    const key = actionKey("disputes.vote", [roundId, attemptId], { proposalIndex, vote });
     return this.mutate(code, tokenHash, commandId, key, ({ room, player }) => {
-      const located = this.locateAttempt(room, attemptId);
+      const located = this.locateAttempt(room, roundId, attemptId);
       if (located.round.status !== "REVIEW") throw new CommandError("WRONG_PHASE");
       const row = located.attempt;
       if (row.dispute_status !== "pending" || row.proposal_expires_at === null || row.proposed_y === null) {
@@ -902,10 +902,10 @@ export class RoundEngine {
     return get<AttemptRow>(this.deps.sqlite, "SELECT * FROM attempts WHERE round_id = ? AND player_id = ?", roundId, playerId);
   }
 
-  private locateAttempt(room: RoomRow, attemptId: string): { round: RoundRow; attempt: AttemptRow } {
-    const attempt = get<AttemptRow>(this.deps.sqlite, "SELECT * FROM attempts WHERE id = ?", attemptId);
-    if (!attempt || !room.current_round_id || attempt.round_id !== room.current_round_id) throw new CommandError("NOT_FOUND");
-    const round = this.currentRound(room, attempt.round_id);
+  private locateAttempt(room: RoomRow, roundId: string, attemptId: string): { round: RoundRow; attempt: AttemptRow } {
+    const round = this.currentRound(room, roundId);
+    const attempt = get<AttemptRow>(this.deps.sqlite, "SELECT * FROM attempts WHERE id = ? AND round_id = ?", attemptId, roundId);
+    if (!attempt) throw new CommandError("NOT_FOUND");
     return { round, attempt };
   }
 

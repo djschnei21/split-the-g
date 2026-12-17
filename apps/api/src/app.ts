@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import websocket from "@fastify/websocket";
 import rateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
@@ -167,10 +168,10 @@ export async function buildApp(input: BuildInput): Promise<FastifyInstance> {
   registerWs(app, runtime);
 
   if (input.config.webDist && existsSync(input.config.webDist)) {
-    const root = input.config.webDist;
+    const root = resolve(input.config.webDist);
     await app.register(fastifyStatic, { root, wildcard: false });
+    // Static registration already serves index.html at the root.
     const index = (_request: unknown, reply: { sendFile: (file: string) => unknown }) => reply.sendFile("index.html");
-    app.get("/", index);
     app.get("/join/:code", index);
     app.get("/room/:code", index);
   }

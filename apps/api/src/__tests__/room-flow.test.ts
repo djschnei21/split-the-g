@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as pathJoin } from "node:path";
+import { join as pathJoin, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config.js";
 import { openDatabase } from "../db/client.js";
@@ -30,6 +30,26 @@ afterEach(async () => {
 });
 
 describe("room engine", () => {
+  it("serves the built web shell and deep links without shadowing API routes", async () => {
+    const dist = mkdtempSync(pathJoin(tmpdir(), "stg-web-"));
+    try {
+      writeFileSync(pathJoin(dist, "index.html"), "<title>Split the G</title>");
+      writeFileSync(pathJoin(dist, "sw.js"), "// worker");
+      const lab = await boot({ webDist: relative(process.cwd(), dist) });
+      labs.push(lab);
+      for (const url of ["/", "/join/2345", "/room/2345"]) {
+        const response = await lab.app.inject({ url });
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toBe("<title>Split the G</title>");
+      }
+      expect((await lab.app.inject({ url: "/sw.js" })).body).toBe("// worker");
+      expect((await lab.app.inject({ url: "/api/missing" })).statusCode).toBe(404);
+      expect((await create(lab.app)).response.statusCode).toBe(201);
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
+    }
+  });
+
   it("boots cleanly, migrates once, and rejects a bad production config", () => {
     const dir = mkdtempSync(pathJoin(tmpdir(), "stg-boot-"));
     const dbPath = pathJoin(dir, "rooms.sqlite");

@@ -7,7 +7,7 @@ import type { Runtime } from "../runtime.js";
 export function registerDisputeRoutes(app: FastifyInstance, runtime: Runtime): void {
   app.post("/api/rooms/:code/rounds/:roundId/attempts/:attemptId/nudge", { onRequest: runtime.guards.command }, async (request, reply) => {
     assertJson(request);
-    const params = request.params as { code?: string; attemptId?: string };
+    const params = request.params as { code?: string; roundId: string; attemptId?: string };
     const code = roomCodeSchema.safeParse(params.code ?? "");
     if (!code.success || !params.attemptId) throw new CommandError("NOT_FOUND");
     const body = parseBody(nudgeBodySchema, request.body);
@@ -15,6 +15,7 @@ export function registerDisputeRoutes(app: FastifyInstance, runtime: Runtime): v
       code.data,
       tokenHash(request, "member"),
       commandId(request),
+      params.roundId,
       params.attemptId,
       body.proposalIndex,
       body.nudgedLineYNorm,
@@ -24,7 +25,7 @@ export function registerDisputeRoutes(app: FastifyInstance, runtime: Runtime): v
 
   app.post("/api/rooms/:code/rounds/:roundId/attempts/:attemptId/nudge-vote", { onRequest: runtime.guards.command }, async (request, reply) => {
     assertJson(request);
-    const params = request.params as { code?: string; attemptId?: string };
+    const params = request.params as { code?: string; roundId: string; attemptId?: string };
     const code = roomCodeSchema.safeParse(params.code ?? "");
     if (!code.success || !params.attemptId) throw new CommandError("NOT_FOUND");
     const body = parseBody(nudgeVoteBodySchema, request.body);
@@ -32,6 +33,7 @@ export function registerDisputeRoutes(app: FastifyInstance, runtime: Runtime): v
       code.data,
       tokenHash(request, "member"),
       commandId(request),
+      params.roundId,
       params.attemptId,
       body.proposalIndex,
       body.vote,
