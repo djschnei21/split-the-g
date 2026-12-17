@@ -9,3 +9,4 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - ws@8.23.3
+  - lucide-react@1.93.0
