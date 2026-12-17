@@ -5,3 +5,7 @@ packages:
 # Reviewed install scripts. esbuild's postinstall fetches its platform binary for Vitest.
 allowBuilds:
   esbuild: true
+  better-sqlite3: true
+
+minimumReleaseAgeExclude:
+  - ws@8.23.3

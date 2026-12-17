@@ -1,0 +1,23 @@
+/** Product limits from the room contract. These constants live in the shared package but are not re-exported. */
+export const ROOM_CODE_ATTEMPTS = 10;
+export const MAX_IMAGE_PIXELS = 1_638_400;
+export const START_ROUND_BUFFER_SEC = 180;
+export const DRINK_START_BUFFER_SEC = 120;
+export const REVIEW_WINDOW_MS = 60_000;
+export const MIN_SETTLE_DELAY_MS = 15_000;
+export const HOST_CLAIM_DELAY_MS = 90_000;
+export const CV_TIMEOUT_MS = 8_000;
+export const AFTER_JOB_MS = 8_000;
+export const MAX_CV_RESPONSE_BYTES = 16 * 1024;
+export const MAX_JSON_COMMAND_BYTES = 16 * 1024;
+export const MAX_WS_FRAME_BYTES = 1024;
+export const WS_AUTH_TIMEOUT_MS = 5_000;
+export const WS_PING_MS = 25_000;
+export const WS_PONG_TIMEOUT_MS = 60_000;
+export const RATE_CREATE_PER_MIN = 10;
+export const RATE_PREVIEW_JOIN_PER_MIN = 60;
+export const RATE_SNAP_PER_MIN = 12;
+export const RATE_COMMAND_PER_MIN = 120;
+export const RATE_AUTH_FAIL_PER_MIN = 30;
+export const UPLOAD_SLOTS = 24;
+export const UPLOAD_READ_TIMEOUT_MS = 15_000;
