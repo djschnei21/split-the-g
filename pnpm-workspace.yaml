@@ -5,3 +5,6 @@ packages:
 # Reviewed install scripts. esbuild's postinstall fetches its platform binary for Vitest.
 allowBuilds:
   esbuild: true
+
+minimumReleaseAgeExclude:
+  - lucide-react@1.93.0

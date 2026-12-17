@@ -1,0 +1,175 @@
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { Table } from "./table";
+
+test("serves the three app paths and nothing else", async ({ request }) => {
+  expect((await request.get("/nope")).status()).toBe(404);
+  expect((await request.get("/api/rooms")).status()).toBe(404);
+  const join = await request.get("/join/2345");
+  expect(join.status()).toBe(200);
+  expect(await join.text()).toContain("<title>Split the G</title>");
+});
+
+test("names the three modes and targets before a room exists", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Payout").selectOption("loser_buys_round");
+  await expect(page.getByText("Loser buys the round at 5 pts a person.")).toBeVisible();
+  await page.getByLabel("Payout").selectOption("side_bets");
+  await expect(page.getByText("Side bets only, with no common ante.")).toBeVisible();
+  await page.getByLabel("Payout").selectOption("winner_takes_pot");
+  await page.getByLabel("Target").selectOption("bottom_of_harp");
+  await expect(page.getByText("Bottom of the harp.")).toBeVisible();
+  await page.getByLabel("Target").selectOption("top_of_guinness");
+  await expect(page.getByText("Top of GUINNESS.")).toBeVisible();
+  await page.getByLabel("Target").selectOption("g_crossbar");
+  await expect(page.getByText("Through the G.")).toBeVisible();
+});
+
+test("plays a round from invite through settle without keeping a photo", async ({ browser }) => {
+  const table = new Table();
+  const host = await seat(browser, table);
+  const bea = await seat(browser, table);
+  const cal = await seat(browser, table);
+
+  await host.page.getByLabel("Nickname").fill("Ada");
+  await host.page.getByRole("button", { name: "Create room" }).click();
+  await expect(host.page.getByTestId("room-code")).toHaveText("2345");
+  await expect(host.page.getByTestId("invite-url")).toHaveText("http://127.0.0.1:4173/join/2345");
+  expect(await host.page.getByTestId("invite-url").innerText()).not.toContain("token");
+
+  await bea.page.goto("/join/2345");
+  await join(bea.page, "Bea");
+  await bea.page.reload();
+  await expect(bea.page.getByText("Bea")).toBeVisible();
+  await cal.page.goto("/join/2345");
+  await join(cal.page, "Cal");
+  await expect(host.page.getByRole("button", { name: "Start round" })).toBeEnabled();
+  await host.page.getByRole("button", { name: "Start round" }).click();
+  await expect(host.page.getByRole("heading", { name: "Before the pint" })).toBeVisible();
+
+  table.dropNextBeforeAck = true;
+  await snap(host.page, "Full pint check");
+  await expect(host.page.getByRole("button", { name: "Lock wager" })).toBeVisible();
+  await snap(bea.page, "Full pint check");
+  await snap(cal.page, "Full pint check");
+  await host.page.getByRole("button", { name: "Lock wager" }).click();
+  await bea.page.getByRole("button", { name: "Lock wager" }).click();
+  await cal.page.getByRole("button", { name: "Lock wager" }).click();
+  await expect(host.page.getByRole("button", { name: "Sláinte" })).toBeEnabled();
+  await host.page.getByRole("button", { name: "Sláinte" }).click();
+  await expect(host.page.getByRole("heading", { name: "Drinking" })).toBeVisible();
+
+  const dee = await seat(browser, table, "/join/2345");
+  await join(dee.page, "Dee");
+  await expect(dee.page.getByText("You're watching this round.")).toBeVisible();
+
+  await snap(host.page, "Photograph the split");
+  await snap(bea.page, "Photograph the split");
+  await snap(cal.page, "Photograph the split");
+  await expect(host.page.getByRole("heading", { name: "Adjust the line" })).toBeVisible();
+  await expect(host.page.getByLabel("Your pint with the measured line")).toBeVisible();
+
+  await host.page.evaluate(() => {
+    Object.defineProperty(Document.prototype, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(host.page.getByText("Photo unavailable — compare the pint at the table.")).toBeVisible();
+  await host.page.getByRole("button", { name: "Move line up" }).click();
+  await host.page.getByRole("button", { name: "Propose adjustment" }).click();
+  expect(table.nudgeBodies).toHaveLength(1);
+  expect(Object.keys(table.nudgeBodies[0] as object).sort()).toEqual(["nudgedLineYNorm", "proposalIndex"]);
+
+  await bea.page.getByRole("button", { name: "Approve" }).click();
+  await host.page.getByRole("checkbox", { name: "The table has seen the scores" }).check();
+  await expect(host.page.getByRole("button", { name: "Settle round" })).toBeEnabled();
+  await host.page.getByRole("button", { name: "Settle round" }).click();
+  await expect(host.page.getByRole("heading", { name: "Who owes whom" })).toBeVisible();
+  await expect(host.page.getByRole("button", { name: /pay|cashu/i })).toHaveCount(0);
+  await expect(bea.page.getByRole("button", { name: "Leave room" })).toBeVisible();
+  await bea.page.getByRole("button", { name: "Leave room" }).click();
+  await expect(bea.page.getByRole("heading", { name: "Create a room" })).toBeVisible();
+
+  await expect.poll(() => host.page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const paths: string[] = [];
+    for (const key of await caches.keys()) {
+      const cache = await caches.open(key);
+      for (const item of await cache.keys()) paths.push(new URL(item.url).pathname);
+    }
+    return {
+      script: registration.active?.scriptURL ?? "",
+      paths,
+      local: localStorage.length,
+      session: sessionStorage.getItem("stg.seat") ?? "",
+      hosts: performance.getEntriesByType("resource").map((entry) => new URL(entry.name).host),
+    };
+  })).toMatchObject({ script: expect.stringContaining("/sw.js"), local: 0 });
+  const stored = await host.page.evaluate(() => ({
+    session: sessionStorage.getItem("stg.seat") ?? "",
+    hosts: performance.getEntriesByType("resource").map((entry) => new URL(entry.name).host),
+    paths: [] as string[],
+  }));
+  expect(stored.session).toContain("2345");
+  expect(stored.session).not.toContain("data:image");
+  expect(new Set(stored.hosts)).toEqual(new Set(["127.0.0.1:4173"]));
+
+  await host.page.getByRole("button", { name: "Next round" }).click();
+  await expect(host.page.getByRole("heading", { name: "Before the pint" })).toBeVisible();
+  table.expires = true;
+  await host.page.reload();
+  await expect(host.page.getByText("This room has expired.")).toBeVisible();
+
+  await host.context.close();
+  await bea.context.close();
+  await cal.context.close();
+  await dee.context.close();
+});
+
+test("shows loser exposure and the side-bet ready label", async ({ browser }) => {
+  const loser = new Table();
+  const host = await seat(browser, loser);
+  const guest = await seat(browser, loser);
+  await host.page.getByLabel("Nickname").fill("Ada");
+  await host.page.getByLabel("Payout").selectOption("loser_buys_round");
+  await host.page.getByRole("button", { name: "Create room" }).click();
+  await guest.page.goto("/join/2345");
+  await join(guest.page, "Bea");
+  await host.page.getByRole("button", { name: "Start round" }).click();
+  await expect(host.page.getByText("If you finish last in a full room, you could owe 55 pts.")).toBeVisible();
+  await host.context.close();
+  await guest.context.close();
+
+  const bets = new Table();
+  const banker = await seat(browser, bets);
+  const player = await seat(browser, bets);
+  await banker.page.getByLabel("Nickname").fill("Ada");
+  await banker.page.getByLabel("Payout").selectOption("side_bets");
+  await banker.page.getByRole("button", { name: "Create room" }).click();
+  await player.page.goto("/join/2345");
+  await join(player.page, "Bea");
+  await banker.page.getByRole("button", { name: "Start round" }).click();
+  await snap(banker.page, "Full pint check");
+  await expect(banker.page.getByRole("button", { name: "Ready to bet" })).toBeVisible();
+  await banker.context.close();
+  await player.context.close();
+});
+
+async function seat(browser: Browser, table: Table, path = "/"): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["camera"] });
+  await context.route("**/api/**", (route) => table.handle(route));
+  await context.routeWebSocket(/\/ws$/u, (socket) => table.connect(socket));
+  const page = await context.newPage();
+  await page.goto(path);
+  return { context, page };
+}
+
+async function join(page: Page, name: string): Promise<void> {
+  await page.getByLabel("Nickname").fill(name);
+  await page.getByRole("button", { name: "Join room" }).click();
+  await expect(page.getByText(`${name} · You`).or(page.getByText(name))).toBeVisible();
+}
+
+async function snap(page: Page, title: string): Promise<void> {
+  const camera = page.getByRole("region", { name: title });
+  await camera.getByRole("button", { name: "Open camera" }).click();
+  await camera.getByRole("button", { name: "Snap the pint" }).click();
+}
