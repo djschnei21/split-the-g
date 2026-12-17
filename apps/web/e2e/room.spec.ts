@@ -61,6 +61,53 @@ test("offers both entry points on small phones and recovers from a missing room"
   await host.context.close();
 });
 
+test("keeps room edits through a join and supports individually revealed scores", async ({ browser }) => {
+  const table = new Table();
+  const host = await seat(browser, table);
+  const page = host.page;
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.getByLabel("Nickname").fill("Ada");
+  await page.getByText("Room settings").click();
+  await page.getByLabel("Pot unit").selectOption("currency");
+  await page.getByLabel("Symbol").selectOption("€");
+  await page.getByLabel("Amount").fill("5.25");
+  await page.getByLabel("Drink window").fill("12");
+  await page.getByRole("button", { name: "Create room" }).click();
+  await expect(page.getByRole("alert")).toContainText("60 to 600");
+  await page.getByLabel("Drink window").fill("120");
+  await page.getByLabel("Reveal scores together").uncheck();
+  await page.getByRole("button", { name: "Create room" }).click();
+  await expect(page.getByText("€5.25 each")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start round" })).toBeDisabled();
+  await page.getByRole("button", { name: "Enlarge QR code" }).click();
+  await page.getByRole("button", { name: "Shrink QR code" }).click();
+  await page.getByText("Room settings").click();
+  await page.getByLabel("Amount").fill("10.00");
+  const guest = await seat(browser, table, "/join/2345");
+  await join(guest.page, "Bea");
+  await expect(page.getByRole("button", { name: "Start round" })).toBeEnabled();
+  await expect(page.getByLabel("Amount")).toHaveValue("10.00");
+  await page.getByLabel("Amount").fill("5.25");
+  await page.getByText("Room settings").click();
+  await page.getByRole("button", { name: "Remove Bea" }).click();
+  await page.getByRole("button", { name: "Keep" }).click();
+  await page.getByRole("button", { name: "Start round" }).click();
+  await page.getByRole("button", { name: "Open camera" }).click();
+  await page.getByRole("button", { name: "Close camera" }).click();
+  await expect(page.locator("video")).toHaveJSProperty("srcObject", null);
+  for (const seat of [host, guest]) {
+    await snap(seat.page, "Full pint check");
+    await seat.page.getByRole("button", { name: "Lock wager" }).click();
+  }
+  await page.getByRole("button", { name: "Sláinte" }).click();
+  await snap(page, "Photograph the split");
+  await expect(guest.page.getByRole("timer")).toBeVisible();
+  await expect(guest.page.getByText("Closest split so far")).toBeVisible();
+  await expect(guest.page.getByText("Waiting", { exact: true })).toBeVisible();
+  await guest.context.close();
+  await host.context.close();
+});
+
 test("plays a round from invite through settle without keeping a photo", async ({ browser }) => {
   const table = new Table();
   const host = await seat(browser, table);
@@ -101,6 +148,9 @@ test("plays a round from invite through settle without keeping a photo", async (
   await expect(dee.page.getByText("You're watching this round.")).toBeVisible();
 
   await snap(host.page, "Photograph the split");
+  await expect(host.page.getByRole("heading", { name: "Waiting on photos" })).toBeVisible();
+  await expect(host.page.getByRole("region", { name: "Scores" })).toContainText("Photo sent");
+  await expect(host.page.getByRole("region", { name: "Scores" })).not.toContainText(/Closest split|\d+\.\d+/);
   await snap(bea.page, "Photograph the split");
   await snap(cal.page, "Photograph the split");
   await expect(host.page.getByRole("heading", { name: "Adjust the line" })).toBeVisible();
@@ -121,6 +171,9 @@ test("plays a round from invite through settle without keeping a photo", async (
   await expect(host.page.getByRole("button", { name: "Settle round" })).toBeEnabled();
   await host.page.getByRole("button", { name: "Settle round" }).click();
   await expect(host.page.getByRole("heading", { name: "Who owes whom" })).toBeVisible();
+  await expect(host.page.getByText("Closest split", { exact: true })).toHaveCount(1);
+  await host.page.getByText("Round breakdown").click();
+  await expect(host.page.getByLabel("Balances")).toContainText("10 pts");
   await expect(host.page.getByRole("button", { name: /pay|cashu/i })).toHaveCount(0);
   await expect(bea.page.getByRole("button", { name: "Leave room" })).toBeVisible();
   await bea.page.getByRole("button", { name: "Leave room" }).click();
@@ -135,16 +188,14 @@ test("plays a round from invite through settle without keeping a photo", async (
     }
     return {
       script: registration.active?.scriptURL ?? "",
-      paths,
+      dynamic: paths.filter((path) => /^\/(api|join|room)\//.test(path)),
+      bundled: paths.includes("/fonts/fraunces.woff2") && paths.includes("/pint.svg"),
       local: localStorage.length,
-      session: sessionStorage.getItem("stg.seat") ?? "",
-      hosts: performance.getEntriesByType("resource").map((entry) => new URL(entry.name).host),
     };
-  })).toMatchObject({ script: expect.stringContaining("/sw.js"), local: 0 });
+  })).toMatchObject({ script: expect.stringContaining("/sw.js"), local: 0, dynamic: [], bundled: true });
   const stored = await host.page.evaluate(() => ({
     session: sessionStorage.getItem("stg.seat") ?? "",
     hosts: performance.getEntriesByType("resource").map((entry) => new URL(entry.name).host),
-    paths: [] as string[],
   }));
   expect(stored.session).toContain("2345");
   expect(stored.session).not.toContain("data:image");
@@ -213,5 +264,6 @@ async function join(page: Page, name: string): Promise<void> {
 async function snap(page: Page, title: string): Promise<void> {
   const camera = page.getByRole("region", { name: title });
   await camera.getByRole("button", { name: "Open camera" }).click();
+  await expect(camera.getByRole("button", { name: "Snap the pint" })).toBeInViewport({ ratio: 1 });
   await camera.getByRole("button", { name: "Snap the pint" }).click();
 }

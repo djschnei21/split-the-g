@@ -2,6 +2,7 @@ import { useState } from "react";
 import { computeSplitScore, formatScore, type RoomSnapshot } from "@split-the-g/shared";
 import { nudgeCommand, stepLineY } from "../lib/nudge-geometry";
 import { canProposeNudge, myAttempt, seatById } from "../lib/room-view";
+import { REVIEW_WINDOW_MS } from "../lib/timings";
 import { ProofOverlayCanvas } from "./ProofOverlayCanvas";
 
 type Props = {
@@ -28,11 +29,57 @@ export function DisputeModal({ room, nowMs, frame, busy, onNudge, onVote }: Prop
     }
   }
   const openProposals = room.round.attempts.filter((item) => item.proposal);
+  const canAdjust = canProposeNudge(room, nowMs);
+  if (!canAdjust && openProposals.length === 0) return null;
+  const end = (room.round.reviewStartedAt ?? 0) + REVIEW_WINDOW_MS;
   return (
-    <section className="space-y-4" aria-label="Line adjustment">
-      <h2 className="text-xl font-semibold">Adjust the line</h2>
-      {attempt && inputs && line !== null && canProposeNudge(room, nowMs) ? (
-        <div className="space-y-3">
+    <section className="panel stack" aria-label="Line adjustment">
+      {openProposals.map((item) => {
+        const proposal = item.proposal;
+        if (!proposal) return null;
+        const owner = seatById(room, item.playerId);
+        return (
+          <div key={item.id} className="stack inset">
+            <p className="eyebrow">Table vote · {Math.max(0, Math.ceil((proposal.expiresAt - nowMs) / 1000))}s left</p>
+            <h2>
+              {owner?.nickname ?? "Player"} proposes {formatScore(proposal.proposedQ)}
+            </h2>
+            <p className="muted">
+              Approvals {proposal.approvals} of {proposal.votesNeeded} · Rejections {proposal.rejections}
+            </p>
+            {proposal.myVote ? <p>You voted {proposal.myVote}.</p> : null}
+            {proposal.canVote ? (
+              <div className="actions">
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={busy}
+                  onClick={() => void onVote(item.id, { proposalIndex: proposal.index, vote: "approve" })}
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => void onVote(item.id, { proposalIndex: proposal.index, vote: "reject" })}
+                >
+                  Reject
+                </button>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      {attempt && inputs && line !== null && canAdjust ? (
+        <>
+          <div className="row">
+            <h2>Adjust the line</h2>
+            <span className="eyebrow">{Math.ceil((end - nowMs) / 1000)}s left</span>
+          </div>
+          <p className="muted">
+            If the measurement looks off, move the orange line to the foam. The table votes on your change.
+          </p>
           {frame && frame.canvas.width > 0 ? (
             <ProofOverlayCanvas
               source={frame.canvas}
@@ -45,40 +92,21 @@ export function DisputeModal({ room, nowMs, frame, busy, onNudge, onVote }: Prop
           ) : (
             <LineDiagram inputs={inputs} proposedY={line} onProposedY={setProposedY} />
           )}
-          {preview ? <p>Provisional score {formatScore(preview.scoreQ)}. The table has not accepted it.</p> : null}
+          {preview ? (
+            <p className="row">
+              Provisional score <strong className="score">{formatScore(preview.scoreQ)}</strong>
+            </p>
+          ) : null}
           <button
             type="button"
-            className="min-h-11 rounded-full bg-gold px-4 font-semibold text-stout disabled:opacity-50"
+            className="btn primary"
             disabled={busy || line === (inputs.approvedY ?? inputs.detectedY)}
             onClick={() => void onNudge(nudgeCommand(attempt.nudgeCount + 1, line))}
           >
             Propose adjustment
           </button>
-        </div>
+        </>
       ) : null}
-      {openProposals.map((item) => {
-        const proposal = item.proposal;
-        if (!proposal) return null;
-        const owner = seatById(room, item.playerId);
-        return (
-          <div key={item.id} className="space-y-2 rounded-xl border border-cream/20 p-3">
-            <p>
-              {owner?.nickname ?? "Player"} proposes {formatScore(proposal.proposedQ)}. Approvals {proposal.approvals} of {proposal.votesNeeded}. Rejections {proposal.rejections}.
-            </p>
-            {proposal.myVote ? <p>You voted {proposal.myVote}.</p> : null}
-            {proposal.canVote ? (
-              <div className="flex gap-2">
-                <button type="button" className="min-h-11 rounded-full bg-gold px-4 font-semibold text-stout" disabled={busy} onClick={() => void onVote(item.id, { proposalIndex: proposal.index, vote: "approve" })}>
-                  Approve
-                </button>
-                <button type="button" className="min-h-11 rounded-full border border-cream/40 px-4" disabled={busy} onClick={() => void onVote(item.id, { proposalIndex: proposal.index, vote: "reject" })}>
-                  Reject
-                </button>
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
     </section>
   );
 }
@@ -97,28 +125,34 @@ function LineDiagram({
   return (
     <div className="space-y-3">
       <p>Photo unavailable — compare the pint at the table.</p>
-      <div className="relative mx-auto h-64 w-16 rounded-full border border-cream/40" aria-hidden="true">
-        <Mark y={review.targetY} label="Target" />
-        <Mark y={review.detectedY} label="Measured" />
-        <Mark y={proposedY} label="Proposed" />
+      <div className="row inset">
+        <div className="diagram" aria-hidden="true">
+          <span className="target" style={{ top: `${review.targetY * 100}%` }} />
+          <span className="measured" style={{ top: `${review.detectedY * 100}%` }} />
+          <span className="proposed" style={{ top: `${proposedY * 100}%` }} />
+        </div>
+        <ul className="line-key space-y-3">
+          <li className="target">Target {review.targetY.toFixed(3)}</li>
+          <li className="measured">Measured {review.detectedY.toFixed(3)}</li>
+          <li className="proposed">Proposed {proposedY.toFixed(3)}</li>
+        </ul>
       </div>
-      <ul className="text-sm">
-        <li>Target {review.targetY.toFixed(3)}</li>
-        <li>Measured {review.detectedY.toFixed(3)}</li>
-        <li>Proposed {proposedY.toFixed(3)}</li>
-      </ul>
-      <div className="flex gap-2">
-        <button type="button" className="min-h-11 rounded-full border border-cream/40 px-4" onClick={() => onProposedY(stepLineY(proposedY, -1, review.gHeight, review.nudgeMinY, review.nudgeMaxY))}>
+      <div className="actions">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => onProposedY(stepLineY(proposedY, -1, review.gHeight, review.nudgeMinY, review.nudgeMaxY))}
+        >
           Move line up
         </button>
-        <button type="button" className="min-h-11 rounded-full border border-cream/40 px-4" onClick={() => onProposedY(stepLineY(proposedY, 1, review.gHeight, review.nudgeMinY, review.nudgeMaxY))}>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => onProposedY(stepLineY(proposedY, 1, review.gHeight, review.nudgeMinY, review.nudgeMaxY))}
+        >
           Move line down
         </button>
       </div>
     </div>
   );
-}
-
-function Mark({ y, label }: { y: number; label: string }) {
-  return <span className="absolute left-0 text-xs" style={{ top: `${Math.min(100, Math.max(0, y * 100))}%` }}>{label}</span>;
 }

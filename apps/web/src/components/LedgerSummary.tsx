@@ -1,4 +1,5 @@
 import { formatMinor, type RoomSnapshot } from "@split-the-g/shared";
+import { ChevronDown, ReceiptText } from "lucide-react";
 import { seatById } from "../lib/room-view";
 
 const REASONS: Record<string, string> = {
@@ -13,41 +14,61 @@ const REASONS: Record<string, string> = {
 export function LedgerSummary({ room }: { room: RoomSnapshot }) {
   const { settings } = room;
   const money = (minor: number) => formatMinor(minor, settings.unitScale, settings.potUnitLabel);
-  const when = new Date(room.expiresAt).toLocaleString();
+  const when = new Date(room.expiresAt).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  const name = (id: string) => seatById(room, id)?.nickname ?? "Player";
   return (
-    <section className="space-y-3 rounded-2xl border border-gold/40 p-4" aria-label="Settle up">
-      <h2 className="text-xl font-semibold">Who owes whom</h2>
-      <p className="text-sm">
-        One night, in {settings.potUnitLabel}. The room expires {when}. Settle privately before then. This is a suggestion, not a payment.
-      </p>
-      {room.transfers.length === 0 ? <p>Nobody owes a transfer right now.</p> : null}
+    <section className="panel stack ledger" aria-label="Settle up">
+      <h2>Who owes whom</h2>
+      {room.transfers.length === 0 ? <p className="empty">All square. Nobody owes a transfer.</p> : null}
       <ul className="space-y-2">
         {room.transfers.map((transfer) => (
-          <li key={`${transfer.fromPlayerId}-${transfer.toPlayerId}-${transfer.amountMinor}`}>
-            {seatById(room, transfer.fromPlayerId)?.nickname ?? "Player"} owes {seatById(room, transfer.toPlayerId)?.nickname ?? "Player"} {money(transfer.amountMinor)}
+          <li className="row inset" key={`${transfer.fromPlayerId}-${transfer.toPlayerId}-${transfer.amountMinor}`}>
+            <span>
+              <strong>{name(transfer.fromPlayerId)}</strong> owes <strong>{name(transfer.toPlayerId)}</strong>
+            </span>
+            <strong className="amount">{money(transfer.amountMinor)}</strong>
           </li>
         ))}
       </ul>
-      {room.balances.length > 0 ? (
-        <ul className="space-y-1 text-sm" aria-label="Balances">
-          {room.balances.map((balance) => (
-            <li key={balance.playerId}>
-              {seatById(room, balance.playerId)?.nickname ?? "Player"}: {money(balance.netMinor)}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {room.lastSettlement ? (
-        <div>
-          <h3 className="font-semibold">Latest round</h3>
-          <ul className="space-y-1 text-sm">
-            {room.lastSettlement.entries.map((entry, index) => (
-              <li key={`${entry.playerId}-${entry.reason}-${index}`}>
-                {seatById(room, entry.playerId)?.nickname ?? "Player"} · {REASONS[entry.reason] ?? entry.reason} · {money(entry.deltaMinor)}
-              </li>
-            ))}
-          </ul>
-        </div>
+      <p className="muted">
+        Suggested totals for the night in {settings.potUnitLabel}. Settle privately before the room expires {when}.
+      </p>
+      {room.balances.length > 0 || room.lastSettlement ? (
+        <details className="fold">
+          <summary>
+            <ReceiptText /> Round breakdown <ChevronDown />
+          </summary>
+          <div className="stack">
+            {room.balances.length > 0 ? (
+              <div>
+                <h3 className="eyebrow">Night balances</h3>
+                <ul className="space-y-2 mt-2" aria-label="Balances">
+                  {room.balances.map((balance) => (
+                    <li className="row" key={balance.playerId}>
+                      <span>{name(balance.playerId)}</span>
+                      <strong className="amount">{money(balance.netMinor)}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {room.lastSettlement ? (
+              <div>
+                <h3 className="eyebrow">Latest round</h3>
+                <ul className="space-y-2 mt-2">
+                  {room.lastSettlement.entries.map((entry, index) => (
+                    <li className="row" key={`${entry.playerId}-${entry.reason}-${index}`}>
+                      <span>
+                        {name(entry.playerId)} · {REASONS[entry.reason] ?? entry.reason}
+                      </span>
+                      <strong className="amount">{money(entry.deltaMinor)}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        </details>
       ) : null}
     </section>
   );

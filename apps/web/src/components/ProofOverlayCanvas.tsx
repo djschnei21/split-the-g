@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { ScoreInputs } from "@split-the-g/shared";
-import { canvasBackingSize, clampLine, containRect, pointerToLineY, reduceDrag, stepLineY, type DragState } from "../lib/nudge-geometry";
+import {
+  canvasBackingSize,
+  clampLine,
+  containRect,
+  pointerToLineY,
+  reduceDrag,
+  stepLineY,
+  type DragState,
+} from "../lib/nudge-geometry";
 
 type Props = {
   source: HTMLCanvasElement;
@@ -45,9 +53,11 @@ export function ProofOverlayCanvas({ source, imageWidth, imageHeight, inputs, pr
     const box = containRect(size.width, size.height, imageWidth, imageHeight);
     ctx.drawImage(source, box.left, box.top, box.width, box.height);
     const accepted = inputs.approvedY ?? inputs.detectedY;
-    drawLine(ctx, box, inputs.targetY, "#C89B3C");
+    drawLine(ctx, box, inputs.targetY, "#ffc455");
     drawLine(ctx, box, inputs.detectedY, "#5ec8ff");
-    drawLine(ctx, box, accepted, "#F5EEDB");
+    ctx.setLineDash([18, 6]);
+    drawLine(ctx, box, accepted, "#fff3d8");
+    ctx.setLineDash([9, 15]);
     drawLine(ctx, box, proposedY, "#ff7a59");
   }, [source, imageWidth, imageHeight, inputs, proposedY, size]);
 
@@ -69,7 +79,7 @@ export function ProofOverlayCanvas({ source, imageWidth, imageHeight, inputs, pr
   const current = inputs.approvedY ?? inputs.detectedY;
   return (
     <div className="space-y-3">
-      <div className="relative w-full" style={{ height: size.height }}>
+      <div className="relative w-full bg-black rounded-2xl overflow-hidden" style={{ height: size.height }}>
         <canvas
           ref={canvasRef}
           className="h-full w-full touch-none"
@@ -80,26 +90,41 @@ export function ProofOverlayCanvas({ source, imageWidth, imageHeight, inputs, pr
           aria-label="Your pint with the measured line"
         />
       </div>
-      <ul className="space-y-1 text-sm">
-        <li>Gold: target</li>
-        <li>Cyan: measured line</li>
-        <li>Cream: accepted line</li>
-        <li>Orange: proposed line</li>
+      <ul className="line-key grid grid-cols-2 gap-2">
+        <li className="target">Target</li>
+        <li className="measured">Measured</li>
+        <li className="accepted">Accepted</li>
+        <li className="proposed">Proposed</li>
       </ul>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="min-h-11 rounded-full border border-cream/40 px-4" onClick={() => onProposedY(stepLineY(proposedY, -1, inputs.gHeight, inputs.nudgeMinY, inputs.nudgeMaxY))}>
+      <div className="actions">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => onProposedY(stepLineY(proposedY, -1, inputs.gHeight, inputs.nudgeMinY, inputs.nudgeMaxY))}
+        >
           Move line up
         </button>
-        <button type="button" className="min-h-11 rounded-full border border-cream/40 px-4" onClick={() => onProposedY(stepLineY(proposedY, 1, inputs.gHeight, inputs.nudgeMinY, inputs.nudgeMaxY))}>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => onProposedY(stepLineY(proposedY, 1, inputs.gHeight, inputs.nudgeMinY, inputs.nudgeMaxY))}
+        >
           Move line down
         </button>
       </div>
-      <p className="text-sm text-cream/70">Accepted line {current.toFixed(3)}. Proposed line {proposedY.toFixed(3)}.</p>
+      <p className="muted">
+        Accepted line {current.toFixed(3)}. Proposed line {proposedY.toFixed(3)}.
+      </p>
     </div>
   );
 }
 
-function drawLine(ctx: CanvasRenderingContext2D, box: { left: number; top: number; width: number; height: number }, y: number, color: string) {
+function drawLine(
+  ctx: CanvasRenderingContext2D,
+  box: { left: number; top: number; width: number; height: number },
+  y: number,
+  color: string,
+) {
   const py = box.top + y * box.height;
   ctx.strokeStyle = color;
   ctx.lineWidth = 2;
