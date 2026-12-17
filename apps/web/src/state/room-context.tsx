@@ -2,11 +2,10 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import type { RoomSnapshot } from "@split-the-g/shared";
 import { FRAME_MAX_AGE_MS, LOST_FRAME_PURGE_MS } from "../lib/timings";
 import type { PresenceMessage } from "../lib/ws-client";
-import { ApiError, createApiClient, type ApiClient } from "../lib/api-client";
-import { messageFor } from "../lib/messages";
+import { createApiClient, type ApiClient } from "../lib/api-client";
 import { releaseCanvas } from "../lib/camera";
 import type { SeatRecord } from "../lib/session-store";
-import { socketUrl, startRoomSocket, type ConnectionState, type RoomSocket } from "../lib/ws-client";
+import { roomReadFailure, socketUrl, startRoomSocket, type ConnectionState, type RoomSocket } from "../lib/ws-client";
 
 export type FrameKey = { roomId: string; roundId: string; viewerId: string; commandId: string };
 
@@ -86,26 +85,27 @@ export function RoomProvider({
 
   const dropFrame = () => {
     const held = frameRef.current;
+    if (!held) return;
     frameRef.current = null;
+    clearOfflineTimer();
     if (frameTimer.current !== null) cancelSchedule(frameTimer.current);
     frameTimer.current = null;
-    if (held) releaseCanvas(held.canvas);
+    releaseCanvas(held.canvas);
     setFrameAvailable(false);
     setFrameToken((value) => value + 1);
   };
 
   const armOffline = () => {
-    clearOfflineTimer();
-    offlineTimer.current = schedule(() => {
-      offlineTimer.current = null;
-      dropFrame();
-    }, LOST_FRAME_PURGE_MS);
+    if (!frameRef.current || offlineTimer.current !== null) return;
+    offlineTimer.current = schedule(dropFrame, LOST_FRAME_PURGE_MS);
   };
 
   const acceptSnapshot = (next: RoomSnapshot) => {
+    if (signedOut.current) return;
     if (next.id !== seat.roomId || next.viewerId !== seat.playerId) return;
     const prev = snapshotRef.current;
     if (prev && next.version < prev.version) return;
+    if (prev && next.version === prev.version && next.serverNow < prev.serverNow) return;
     const keep = Boolean(
       prev &&
         prev.id === next.id &&
@@ -124,7 +124,6 @@ export function RoomProvider({
       revealRef.current = next.round.id;
       setRevealRoundId(next.round.id);
     }
-    if (connectionRef.current === "offline") armOffline();
   };
 
   const connectionRef = useRef<ConnectionState>("connecting");
@@ -142,8 +141,10 @@ export function RoomProvider({
   };
 
   useEffect(() => {
+    let active = true;
     signedOut.current = false;
     const onConnection = (state: ConnectionState) => {
+      if (!active || signedOut.current) return;
       connectionRef.current = state;
       setConnection(state);
       if (state === "unauthorized") {
@@ -154,8 +155,11 @@ export function RoomProvider({
         signOut("This room has expired.");
         return;
       }
-      if (state === "offline") armOffline();
-      else clearOfflineTimer();
+      if (state === "offline") {
+        setPresence(null);
+        armOffline();
+      }
+      if (state === "online") clearOfflineTimer();
     };
     const socket = connect({
       url: socketUrl(),
@@ -176,23 +180,26 @@ export function RoomProvider({
     };
     const onVis = () => {
       if (document.visibilityState === "hidden") dropRef.current();
-      else socketRef.current?.resync();
     };
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
     document.addEventListener("visibilitychange", onVis);
-    void api.getRoom(seat.code, seat.token).then((next) => acceptRef.current(next)).catch((error: unknown) => {
-      if (error instanceof ApiError && (error.status === 401 || error.code === "INVALID_SESSION")) signOut("Your seat is no longer valid.");
-      if (error instanceof ApiError && (error.status === 410 || error.code === "ROOM_EXPIRED")) signOut(messageFor(error));
-    });
+    void api.getRoom(seat.code, seat.token)
+      .then((next) => {
+        if (active) acceptRef.current(next);
+      })
+      .catch((error: unknown) => {
+        const failure = roomReadFailure(error);
+        if (failure) onConnection(failure);
+      });
     return () => {
+      active = false;
+      signedOut.current = true;
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("pageshow", onPageShow);
       document.removeEventListener("visibilitychange", onVis);
       socket.stop();
-      socket.stop();
       dropRef.current();
-      clearOfflineTimer();
     };
     // The seat identity is the connection key. Callbacks are read through refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -210,7 +217,15 @@ export function RoomProvider({
     revealRoundId,
     acceptSnapshot,
     holdFrame(canvas, key) {
-      if (key.roomId !== seat.roomId || key.viewerId !== seat.playerId || (snapshotRef.current?.round && key.roundId !== snapshotRef.current.round.id)) {
+      const round = snapshotRef.current?.round;
+      if (
+        signedOut.current ||
+        document.visibilityState === "hidden" ||
+        key.roomId !== seat.roomId ||
+        key.viewerId !== seat.playerId ||
+        key.roundId !== round?.id ||
+        round.status !== "DRINKING"
+      ) {
         releaseCanvas(canvas);
         return;
       }
@@ -219,6 +234,7 @@ export function RoomProvider({
       setFrameAvailable(true);
       setFrameToken((token) => token + 1);
       frameTimer.current = schedule(() => dropFrame(), FRAME_MAX_AGE_MS);
+      if (connectionRef.current === "offline") armOffline();
     },
     dropFrame,
     peekFrame: () => frameRef.current,

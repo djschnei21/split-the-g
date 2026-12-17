@@ -21,8 +21,7 @@ export function createGuestSecret(): string {
 }
 
 export function loadSeat(now = Date.now()): SeatRecord | null {
-  const stored = readStored();
-  const seat = stored ?? memory;
+  const seat = memory ?? readStored();
   if (!seat) return null;
   if (!isSeat(seat) || seat.expiresAt <= now) {
     clearSeat();
@@ -38,12 +37,18 @@ export function saveSeat(seat: SeatRecord): { persisted: boolean } {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(seat));
     return { persisted: true };
   } catch {
+    // A failed write can leave the previous room's seat readable on reload.
+    removeStored();
     return { persisted: false };
   }
 }
 
 export function clearSeat(): void {
   memory = null;
+  removeStored();
+}
+
+function removeStored(): void {
   try {
     sessionStorage.removeItem(STORAGE_KEY);
   } catch {

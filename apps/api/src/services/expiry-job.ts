@@ -3,36 +3,34 @@ import { AFTER_JOB_MS } from "../limits.js";
 import { all, get, run } from "../db/client.js";
 import { bumpVersion } from "./commands.js";
 
-const SNAP_MS = AFTER_JOB_MS;
+export type SnapJob = { key: string; roundId: string; admittedAt: number };
 
 export class JobRegistry {
-  private jobs = new Map<string, { admittedAt: number; roundId: string }>();
+  private jobs = new Map<string, SnapJob>();
 
-  key(roundId: string, playerId: string, phase: "before" | "after"): string {
-    return `${roundId}:${playerId}:${phase}`;
-  }
-
-  tryAdd(key: string, roundId: string): boolean {
+  tryAdd(roundId: string, playerId: string, phase: "before" | "after"): SnapJob | undefined {
+    const key = `${roundId}:${playerId}:${phase}`;
     const now = Date.now();
     const current = this.jobs.get(key);
-    if (current && now <= current.admittedAt + SNAP_MS) return false;
-    this.jobs.set(key, { admittedAt: now, roundId });
-    return true;
+    if (current && now <= current.admittedAt + AFTER_JOB_MS) return undefined;
+    const job = { key, roundId, admittedAt: now };
+    this.jobs.set(key, job);
+    return job;
   }
 
-  fresh(key: string): boolean {
-    const job = this.jobs.get(key);
-    return job !== undefined && Date.now() <= job.admittedAt + SNAP_MS;
+  // A late CV response must not complete or release a newer retake in the same slot.
+  fresh(job: SnapJob): boolean {
+    return this.jobs.get(job.key) === job && Date.now() <= job.admittedAt + AFTER_JOB_MS;
   }
 
-  release(key: string): void {
-    this.jobs.delete(key);
+  release(job: SnapJob): void {
+    if (this.jobs.get(job.key) === job) this.jobs.delete(job.key);
   }
 
   expire(): void {
     const now = Date.now();
     for (const [key, job] of this.jobs) {
-      if (now > job.admittedAt + SNAP_MS) this.jobs.delete(key);
+      if (now > job.admittedAt + AFTER_JOB_MS) this.jobs.delete(key);
     }
   }
 

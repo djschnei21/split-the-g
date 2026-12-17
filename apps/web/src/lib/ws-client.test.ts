@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RoomSnapshot } from "@split-the-g/shared";
 import { ROOM_ID, VIEWER_ID, lobbySnapshot } from "../test/snapshot";
 import { ApiError } from "./api-client";
@@ -73,14 +73,44 @@ describe("room socket", () => {
     socket?.receive({ type: "room_snapshot", payload: room(1) });
     socket?.receive({ type: "room_snapshot", payload: room(4, "33333333-3333-4333-8333-333333333333") });
     expect(snapshots.map((item) => item.version)).toEqual([2]);
-    socket?.end(1006);
-    expect(states).toContain("offline");
+    socket?.end(1008);
+    expect(states.at(-1)).toBe("offline");
     expect(timers.some((timer) => timer.ms === 1000)).toBe(true);
     timers.find((timer) => timer.ms === 1000)?.fn();
     await flush();
+    expect(states.at(-1)).toBe("offline");
     FakeSocket.latest?.end(1006);
     expect(timers.some((timer) => timer.ms === 2000)).toBe(true);
   });
+
+  it.each([[4001, "unauthorized"], [4002, "expired"]] as const)(
+    "handles terminal code %i once and ignores pending fetches",
+    async (code, expected) => {
+      const onConnection = vi.fn();
+      const onSnapshot = vi.fn();
+      const unsubscribe = vi.fn();
+      const handle = startRoomSocket({
+        url: "ws://127.0.0.1/ws",
+        code: "2345",
+        token: "secret",
+        roomId: ROOM_ID,
+        viewerId: VIEWER_ID,
+        fetchRoom: async () => room(3),
+        onSnapshot,
+        onPresence: () => undefined,
+        onConnection,
+        WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+        subscribeVisible: () => unsubscribe,
+      });
+      handle.resync();
+      FakeSocket.latest?.end(code);
+      await flush();
+      handle.stop();
+      expect(onConnection).toHaveBeenLastCalledWith(expected);
+      expect(unsubscribe).toHaveBeenCalledOnce();
+      expect(onSnapshot).not.toHaveBeenCalled();
+    },
+  );
 
   it("stops polling after an unauthorized resync", async () => {
     const states: string[] = [];

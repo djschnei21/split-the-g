@@ -28,7 +28,7 @@ import { DRINK_START_BUFFER_SEC, HOST_CLAIM_DELAY_MS, MIN_SETTLE_DELAY_MS, REVIE
 import type { PlayerRow, RoomRow } from "./auth-token.js";
 import { playerByHash, requireMember } from "./auth-token.js";
 import { actionKey, bumpVersion, CommandError, gateReceipt, immediate, saveReceipt } from "./commands.js";
-import { revealRoundNow, type JobRegistry } from "./expiry-job.js";
+import { revealRoundNow, type JobRegistry, type SnapJob } from "./expiry-job.js";
 import { allocateCode } from "./room-code.js";
 
 export type Mutation =
@@ -360,7 +360,7 @@ export class RoundEngine {
 
   admitSnap(code: string, tokenHash: string, commandId: string, roundId: string, phase: "before" | "after"):
     | { kind: "replay"; roomId: string; playerId: string }
-    | { kind: "ready"; roomId: string; playerId: string; variant: ScoringVariant; jobKey: string } {
+    | { kind: "ready"; roomId: string; playerId: string; variant: ScoringVariant; job: SnapJob } {
     const route = phase === "before" ? "rounds.before" : "rounds.after";
     const key = actionKey(route, [roundId], null, true);
     const ready = immediate(this.deps.sqlite, () => {
@@ -384,13 +384,14 @@ export class RoundEngine {
       return { replay: false as const, roomId: room.id, playerId: player.id, variant: round.scoring_variant };
     });
     if (ready.replay) return { kind: "replay", roomId: ready.roomId, playerId: ready.playerId };
-    const jobKey = this.deps.jobs.key(roundId, ready.playerId, phase);
-    if (!this.deps.jobs.tryAdd(jobKey, roundId)) throw new CommandError("IN_FLIGHT");
-    return { kind: "ready", roomId: ready.roomId, playerId: ready.playerId, variant: ready.variant, jobKey };
+    const job = this.deps.jobs.tryAdd(roundId, ready.playerId, phase);
+    if (!job) throw new CommandError("IN_FLIGHT");
+    return { kind: "ready", roomId: ready.roomId, playerId: ready.playerId, variant: ready.variant, job };
   }
 
-  completeBefore(code: string, tokenHash: string, commandId: string, roundId: string, jobKey: string, isGuinness00: boolean): Mutation {
-    if (!this.deps.jobs.fresh(jobKey)) throw new CommandError("CV_UNAVAILABLE");
+  completeBefore(code: string, tokenHash: string, commandId: string, job: SnapJob, isGuinness00: boolean): Mutation {
+    if (!this.deps.jobs.fresh(job)) throw new CommandError("CV_UNAVAILABLE");
+    const { roundId } = job;
     const key = actionKey("rounds.before", [roundId], null, true);
     return this.mutate(code, tokenHash, commandId, key, ({ room, player }) => {
       const round = this.roundForSnap(room, roundId);
@@ -413,8 +414,9 @@ export class RoundEngine {
     });
   }
 
-  completeAfter(code: string, tokenHash: string, commandId: string, roundId: string, jobKey: string, score: ScoreWrite): Mutation {
-    if (!this.deps.jobs.fresh(jobKey)) throw new CommandError("CV_UNAVAILABLE");
+  completeAfter(code: string, tokenHash: string, commandId: string, job: SnapJob, score: ScoreWrite): Mutation {
+    if (!this.deps.jobs.fresh(job)) throw new CommandError("CV_UNAVAILABLE");
+    const { roundId } = job;
     const key = actionKey("rounds.after", [roundId], null, true);
     return this.mutate(code, tokenHash, commandId, key, ({ room, player }) => {
       const round = this.roundForSnap(room, roundId);
@@ -582,10 +584,10 @@ export class RoundEngine {
     });
   }
 
-  nudge(code: string, tokenHash: string, commandId: string, attemptId: string, proposalIndex: 1 | 2, nudgedLineYNorm: number): Mutation {
-    const key = actionKey("disputes.nudge", [attemptId], { proposalIndex, nudgedLineYNorm });
+  nudge(code: string, tokenHash: string, commandId: string, roundId: string, attemptId: string, proposalIndex: 1 | 2, nudgedLineYNorm: number): Mutation {
+    const key = actionKey("disputes.nudge", [roundId, attemptId], { proposalIndex, nudgedLineYNorm });
     return this.mutate(code, tokenHash, commandId, key, ({ room, player }) => {
-      const located = this.locateAttempt(room, attemptId);
+      const located = this.locateAttempt(room, roundId, attemptId);
       if (located.round.status !== "REVIEW" || located.round.review_started_at === null) throw new CommandError("WRONG_PHASE");
       if (this.deps.now() >= located.round.review_started_at + REVIEW_WINDOW_MS) throw new CommandError("WRONG_PHASE");
       const row = located.attempt;
@@ -617,10 +619,10 @@ export class RoundEngine {
     });
   }
 
-  vote(code: string, tokenHash: string, commandId: string, attemptId: string, proposalIndex: 1 | 2, vote: "approve" | "reject"): Mutation {
-    const key = actionKey("disputes.vote", [attemptId], { proposalIndex, vote });
+  vote(code: string, tokenHash: string, commandId: string, roundId: string, attemptId: string, proposalIndex: 1 | 2, vote: "approve" | "reject"): Mutation {
+    const key = actionKey("disputes.vote", [roundId, attemptId], { proposalIndex, vote });
     return this.mutate(code, tokenHash, commandId, key, ({ room, player }) => {
-      const located = this.locateAttempt(room, attemptId);
+      const located = this.locateAttempt(room, roundId, attemptId);
       if (located.round.status !== "REVIEW") throw new CommandError("WRONG_PHASE");
       const row = located.attempt;
       if (row.dispute_status !== "pending" || row.proposal_expires_at === null || row.proposed_y === null) {
@@ -902,10 +904,10 @@ export class RoundEngine {
     return get<AttemptRow>(this.deps.sqlite, "SELECT * FROM attempts WHERE round_id = ? AND player_id = ?", roundId, playerId);
   }
 
-  private locateAttempt(room: RoomRow, attemptId: string): { round: RoundRow; attempt: AttemptRow } {
-    const attempt = get<AttemptRow>(this.deps.sqlite, "SELECT * FROM attempts WHERE id = ?", attemptId);
-    if (!attempt || !room.current_round_id || attempt.round_id !== room.current_round_id) throw new CommandError("NOT_FOUND");
-    const round = this.currentRound(room, attempt.round_id);
+  private locateAttempt(room: RoomRow, roundId: string, attemptId: string): { round: RoundRow; attempt: AttemptRow } {
+    const round = this.currentRound(room, roundId);
+    const attempt = get<AttemptRow>(this.deps.sqlite, "SELECT * FROM attempts WHERE id = ? AND round_id = ?", attemptId, roundId);
+    if (!attempt) throw new CommandError("NOT_FOUND");
     return { round, attempt };
   }
 

@@ -107,6 +107,7 @@ export async function boot(opts?: {
   fetchImpl?: typeof fetch;
   afterLedgerInsert?: (index: number) => void;
   dbPath?: string;
+  webDist?: string;
   migrate?: boolean;
   now?: number;
 }): Promise<Lab> {
@@ -123,6 +124,7 @@ export async function boot(opts?: {
       PORT: "0",
       PUBLIC_ORIGIN: "http://localhost:5173",
       DB_PATH: dbPath,
+      WEB_DIST: opts?.webDist,
       CV_SERVICE_URL: "http://127.0.0.1:8001",
       CV_BACKEND: "heuristic",
     }),

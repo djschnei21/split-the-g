@@ -6,6 +6,14 @@ export type PresenceMessage = Extract<ServerFrame, { type: "presence" }>;
 
 export type ConnectionState = "connecting" | "online" | "offline" | "unauthorized" | "expired";
 
+export function roomReadFailure(error: unknown): "unauthorized" | "expired" | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.status === 401 || error.code === "INVALID_SESSION") return "unauthorized";
+  // The expiry sweep deletes the room, so a subsequent room GET returns NOT_FOUND.
+  if (error.status === 410 || error.code === "ROOM_EXPIRED" || error.code === "NOT_FOUND") return "expired";
+  return null;
+}
+
 const BACKOFF_MS = [1000, 2000, 4000, 8000, 10000];
 
 export type SocketDeps = {
@@ -60,33 +68,36 @@ export function startRoomSocket(deps: SocketDeps): RoomSocket {
   };
 
   const acceptSnapshot = (snapshot: RoomSnapshot) => {
+    if (stopped) return;
     if (snapshot.id !== deps.roomId || snapshot.viewerId !== deps.viewerId) return;
     if (snapshot.version < lastVersion) return;
     lastVersion = snapshot.version;
     deps.onSnapshot(snapshot);
   };
 
-  const failAuth = (state: "unauthorized" | "expired") => {
+  const stop = () => {
+    if (stopped) return;
     stopped = true;
     clearRetry();
     clearPoll();
+    removeVisible();
     socket?.close();
     socket = null;
+  };
+
+  const failAuth = (state: "unauthorized" | "expired") => {
+    if (stopped) return;
+    stop();
     deps.onConnection(state);
   };
 
   const handlePollError = (error: unknown) => {
-    if (error instanceof ApiError && (error.status === 401 || error.code === "INVALID_SESSION")) {
-      failAuth("unauthorized");
-      return;
-    }
-    if (error instanceof ApiError && (error.status === 410 || error.code === "ROOM_EXPIRED")) {
-      failAuth("expired");
-    }
+    const failure = roomReadFailure(error);
+    if (failure) failAuth(failure);
   };
 
   const poll = () => {
-    if (stopped) return;
+    if (stopped || pollTimer !== null) return;
     pollTimer = schedule(() => {
       pollTimer = null;
       if (stopped) return;
@@ -103,7 +114,7 @@ export function startRoomSocket(deps: SocketDeps): RoomSocket {
   const connect = () => {
     if (stopped) return;
     socketLive = false;
-    deps.onConnection("connecting");
+    if (attempt === 0) deps.onConnection("connecting");
     const next = new WS(deps.url);
     socket = next;
     next.onopen = () => {
@@ -143,17 +154,18 @@ export function startRoomSocket(deps: SocketDeps): RoomSocket {
     next.onclose = (event: CloseEvent) => {
       if (socket === next) socket = null;
       if (stopped) return;
-      if (event.code === 1008) {
+      // 1008 also covers slow sockets and missed heartbeats, not a revoked seat.
+      if (event.code === 4001) {
         failAuth("unauthorized");
         return;
       }
-      if (event.code === 4001 || event.code === 4002) {
+      if (event.code === 4002) {
         failAuth("expired");
         return;
       }
       socketLive = false;
       deps.onConnection("offline");
-      if (pollTimer === null) poll();
+      poll();
       const base = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] ?? 10000;
       attempt += 1;
       const factor = 0.8 + random() * 0.4;
@@ -177,18 +189,7 @@ export function startRoomSocket(deps: SocketDeps): RoomSocket {
 
   connect();
 
-  return {
-    resync,
-    stop() {
-      if (stopped) return;
-      stopped = true;
-      clearRetry();
-      clearPoll();
-      removeVisible();
-      socket?.close();
-      socket = null;
-    },
-  };
+  return { resync, stop };
 }
 
 function subscribeDocumentVisible(onVisible: () => void): () => void {
