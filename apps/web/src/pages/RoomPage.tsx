@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Beer, CheckCircle2, Clock3, LockKeyhole, WifiOff, X } from "lucide-react";
 import { CameraCapture } from "../components/CameraCapture";
+import { TargetBar } from "../components/TargetBar";
 import { DisputeModal } from "../components/DisputeModal";
 import { LedgerSummary } from "../components/LedgerSummary";
 import { QrInviteCard } from "../components/QrInviteCard";
@@ -9,7 +10,7 @@ import { SideBetPanel } from "../components/SideBetPanel";
 import { TablePanel } from "../components/TablePanel";
 import { formatMinor } from "@split-the-g/shared";
 import { MIN_SETTLE_DELAY_MS } from "../lib/timings";
-import { ApiError } from "../lib/api-client";
+import { ApiError, type GlassPlacement } from "../lib/api-client";
 import { releaseCanvas, type CaptureFrame } from "../lib/camera";
 import { messageFor } from "../lib/messages";
 import {
@@ -51,11 +52,18 @@ export function RoomPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmSettle, setConfirmSettle] = useState(false);
+  const [aim, setAim] = useState<(GlassPlacement & { canvas: HTMLCanvasElement; width: number; height: number; y: number; roundId: string }) | null>(null);
+  const [lineSet, setLineSet] = useState(false);
 
   useEffect(() => {
     window.scrollTo(0, 0);
     setConfirmSettle(false);
     setError(null);
+    setLineSet(false);
+    setAim((current) => {
+      if (current) releaseCanvas(current.canvas);
+      return null;
+    });
   }, [snapshot?.status, snapshot?.round?.id]);
 
   if (!snapshot)
@@ -111,30 +119,48 @@ export function RoomPage() {
       return;
     }
     const key = crypto.randomUUID();
+    const kept = kind === "before" ? shot.canvas : null;
     if (kind === "after" && shot.canvas) {
       holdFrame(shot.canvas, { roomId: room.id, roundId: round.id, viewerId: room.viewerId, commandId: key });
-    } else {
+    } else if (!kept) {
       releaseCanvas(shot.canvas);
     }
+    let aimed = false;
     await run(async () => {
-      const result = await followSnap({
-        post: () =>
-          kind === "before"
-            ? api.beforeSnap(seat.code, round.id, seat.token, key, shot.bytes)
-            : api.afterSnap(seat.code, round.id, seat.token, key, shot.bytes),
-        resync: () => api.getRoom(seat.code, seat.token),
-        isCommitted: (next) => {
-          const attempt = next.round?.attempts.find((item) => item.playerId === next.viewerId);
-          return kind === "before" ? attempt?.beforeVerified === true : attempt?.afterSubmitted === true;
-        },
-      });
-      if (result.room) acceptSnapshot(result.room);
-      if (result.status !== "committed") {
-        dropFrame();
-        throw (
-          result.error ??
-          new ApiError(0, "NETWORK", true, "Couldn't confirm the photo. Snap again if the round is still open.")
-        );
+      try {
+        const result = await followSnap({
+          post: () =>
+            kind === "before"
+              ? api.beforeSnap(seat.code, round.id, seat.token, key, shot.bytes)
+              : api.afterSnap(seat.code, round.id, seat.token, key, shot.bytes),
+          resync: () => api.getRoom(seat.code, seat.token),
+          isCommitted: (next) => {
+            const attempt = next.round?.attempts.find((item) => item.playerId === next.viewerId);
+            return kind === "before" ? attempt?.beforeVerified === true : attempt?.afterSubmitted === true;
+          },
+        });
+        if (result.room) acceptSnapshot(result.room);
+        if (result.status !== "committed") {
+          dropFrame();
+          throw (
+            result.error ??
+            new ApiError(0, "NETWORK", true, "Couldn't confirm the photo. Snap again if the round is still open.")
+          );
+        }
+        if (kept && result.placement) {
+          setAim({
+            ...result.placement,
+            canvas: kept,
+            width: shot.width,
+            height: shot.height,
+            y: result.placement.suggestedY,
+            roundId: round.id,
+          });
+          setLineSet(false);
+          aimed = true;
+        }
+      } finally {
+        if (!aimed) releaseCanvas(kept);
       }
     });
     shot.bytes.fill(0);
@@ -228,7 +254,30 @@ export function RoomPage() {
       {round?.status === "BEFORE_SNAP" ? (
         <>
           {!mine ? (
-            <CameraCapture title="Full pint check" retain={false} busy={busy} onShot={(shot) => onShot("before", shot)} />
+            <CameraCapture title="Full pint check" retain busy={busy} onShot={(shot) => onShot("before", shot)} />
+          ) : null}
+          {aim && aim.roundId === round.id && !mine?.wagerLocked ? (
+            <TargetBar
+              source={aim.canvas}
+              imageWidth={aim.width}
+              imageHeight={aim.height}
+              glassTop={aim.glassTop}
+              glassBottom={aim.glassBottom}
+              y={aim.y}
+              busy={busy}
+              onY={(y) => {
+                setLineSet(false);
+                setAim((current) => (current ? { ...current, y } : current));
+              }}
+              onConfirm={() => {
+                const span = aim.glassBottom - aim.glassTop;
+                const glassT = span > 0 ? Math.min(1, Math.max(0, (aim.y - aim.glassTop) / span)) : 0;
+                void run(async () => {
+                  acceptSnapshot(await api.setTarget(seat.code, round.id, seat.token, crypto.randomUUID(), glassT));
+                  setLineSet(true);
+                });
+              }}
+            />
           ) : null}
           <section className="panel stack wager">
             {mine ? (
@@ -246,15 +295,19 @@ export function RoomPage() {
                 </p>
               ))}
             </div>
-            {mine && !mine.wagerLocked ? (
+            {mine && !mine.wagerLocked && (!aim || lineSet) ? (
               <button
                 type="button"
                 className="btn primary"
                 disabled={busy}
                 onClick={() =>
-                  void run(async () =>
-                    acceptSnapshot(await api.lockWager(seat.code, round.id, seat.token, crypto.randomUUID())),
-                  )
+                  void run(async () => {
+                    acceptSnapshot(await api.lockWager(seat.code, round.id, seat.token, crypto.randomUUID()));
+                    setAim((current) => {
+                      if (current) releaseCanvas(current.canvas);
+                      return null;
+                    });
+                  })
                 }
               >
                 <LockKeyhole /> {sideBets ? "Ready to bet" : "Lock wager"}

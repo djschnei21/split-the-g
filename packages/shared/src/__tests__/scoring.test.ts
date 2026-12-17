@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ScoringError, computeSplitScore, formatMissCallout, getTargetLineYNorm, nudgeLimits, rawScoreForDistance, scoreInputsFromGeometry, scoreQFromDistance } from "../scoring.js";
+import { ScoringError, computeSplitScore, formatMissCallout, getTargetLineYNorm, nudgeLimits, rawScoreForDistance, scoreInputsFromGeometry, scoreInputsFromGlassTarget, scoreQFromDistance } from "../scoring.js";
 import type { CvGeometry, ScoreInputs } from "../schemas.js";
 
 const TABLE: ReadonlyArray<readonly [number, number]> = [
@@ -79,6 +79,17 @@ describe("split score", () => {
     expect(computeSplitScore(inputs, inputs.nudgeMaxY).scoreQ).toBeGreaterThan(0);
     expect(() => computeSplitScore(inputs, inputs.nudgeMinY - 0.01)).toThrow(ScoringError);
     expect(() => computeSplitScore(inputs, inputs.nudgeMaxY + 0.01)).toThrow(ScoringError);
+  });
+
+  it("keeps a saved mark on the glass when the next photo shifts", () => {
+    const settled = scoreInputsFromGlassTarget(0.2, 0.8, 0.5, 0.5);
+    const moved = scoreInputsFromGlassTarget(0.3, 0.9, 0.6, 0.5);
+    expect(computeSplitScore(settled).signedDelta).toBeCloseTo(0, 8);
+    expect(computeSplitScore(moved).signedDelta).toBeCloseTo(0, 8);
+    expect(moved.targetY).not.toBeCloseTo(settled.targetY, 2);
+    const lower = scoreInputsFromGlassTarget(0.3, 0.9, 0.75, 0.5);
+    expect(computeSplitScore(lower).signedDelta).toBeCloseTo(3, 8);
+    expect(computeSplitScore(lower).scoreQ).toBe(0);
   });
 
   it("clamps nudge limits to the glass and ignores a pending proposal", () => {

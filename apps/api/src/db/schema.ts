@@ -80,6 +80,7 @@ export const attempts = sqliteTable("attempts", {
   proposalExpiresAt: integer("proposal_expires_at"),
   proposalHostId: text("proposal_host_id"),
   nudgeCount: integer("nudge_count").notNull().default(0),
+  targetGlassT: real("target_glass_t"),
 }, (t) => [
   uniqueIndex("attempts_round_player_uidx").on(t.roundId, t.playerId),
 ]);

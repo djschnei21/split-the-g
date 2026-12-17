@@ -3,6 +3,7 @@ import {
   CALLOUT_DEAD_ON,
   CALLOUT_HAIR,
   CALLOUT_JUST,
+  GLASS_LETTER_FRACTION,
   NUDGE_RANGE_G,
   SCORE_INNER_EXPONENT,
   SCORE_INNER_WEIGHT,
@@ -91,6 +92,38 @@ export function nudgeLimits(
     throw new ScoringError("nudge bounds exclude the line", "LINE_UNCERTAIN");
   }
   return { nudgeMinY, nudgeMaxY };
+}
+
+/**
+ * Place a mark that was saved on an earlier glass onto the glass in this photo.
+ * `glassT` is how far down that glass the G sits, from the head to the base.
+ * A shift or a small change of angle is absorbed because both ends are found again.
+ */
+export function scoreInputsFromGlassTarget(
+  glassTop: number,
+  glassBottom: number,
+  detectedY: number,
+  glassT: number,
+): ScoreInputs {
+  assertFinite(glassTop, "LINE_UNCERTAIN");
+  assertFinite(glassBottom, "LINE_UNCERTAIN");
+  assertFinite(glassT, "LINE_UNCERTAIN");
+  const span = glassBottom - glassTop;
+  if (!(span > 0) || !(glassT >= 0 && glassT <= 1)) {
+    throw new ScoringError("mark is not on the glass", "LINE_UNCERTAIN");
+  }
+  const gHeight = span * GLASS_LETTER_FRACTION;
+  const targetY = glassTop + glassT * span;
+  const limits = nudgeLimits(glassTop, glassBottom, detectedY, gHeight);
+  return {
+    targetY,
+    gHeight,
+    detectedY,
+    nudgeMinY: limits.nudgeMinY,
+    nudgeMaxY: limits.nudgeMaxY,
+    approvedY: null,
+    proposedY: null,
+  };
 }
 
 export function scoreInputsFromGeometry(geometry: CvGeometry, variant: ScoringVariant): ScoreInputs {

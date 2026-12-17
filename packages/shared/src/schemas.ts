@@ -184,7 +184,18 @@ export const beforeOkSchema = z.strictObject({
   isGuinness00: z.boolean(),
   confidence: unitInterval,
   modelVersion: modelVersionSchema,
+  glassTop: unitInterval.optional(),
+  glassBottom: unitInterval.optional(),
+  suggestedY: unitInterval.optional(),
 });
+
+export const glassPlacementSchema = z
+  .strictObject({
+    glassTop: unitInterval,
+    glassBottom: unitInterval,
+    suggestedY: unitInterval,
+  })
+  .refine((value) => value.glassBottom > value.glassTop, { message: "glass is empty" });
 
 export const afterOkSchema = z.strictObject({
   ok: z.literal(true),
@@ -300,6 +311,9 @@ export const startDrinkBodySchema = expectedVersionSchema;
 export const settleBodySchema = expectedVersionSchema;
 export const cancelRoundBodySchema = expectedVersionSchema;
 export const lockWagerBodySchema = z.strictObject({});
+export const setTargetBodySchema = z.strictObject({
+  glassT: unitInterval,
+});
 
 export const sideBetBodySchema = z
   .strictObject({

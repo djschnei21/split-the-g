@@ -174,6 +174,8 @@ export const SCORE_INNER_WEIGHT = 80;
 export const SCORE_INNER_EXPONENT = 1.15;
 export const SCORE_TARGET_ZONE = 0.5;
 export const SCORE_ZERO_DISTANCE = 3;
+/** One letter, as a fraction of the glass. The zero line stays at three of these. */
+export const GLASS_LETTER_FRACTION = 1 / 12;
 export const CALLOUT_DEAD_ON = 0.04;
 export const CALLOUT_HAIR = 0.15;
 export const CALLOUT_JUST = 0.5;

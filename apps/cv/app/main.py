@@ -154,7 +154,7 @@ async def _handle_image(request: Request, phase: str, route: str, started: float
             finally:
                 _recancel(pending)
             raise
-        payload = result.model_dump(mode="json")
+        payload = result.model_dump(mode="json", exclude_none=isinstance(result, BeforeOk))
         type(result).model_validate(payload)
         _log(route, 200, started, None)
         return _json(200, payload)

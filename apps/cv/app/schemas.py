@@ -123,6 +123,9 @@ class BeforeOk(BaseModel):
     isGuinness00: bool
     confidence: float
     modelVersion: str
+    glassTop: float | None = None
+    glassBottom: float | None = None
+    suggestedY: float | None = None
 
     @field_validator("isGuinness00", mode="before")
     @classmethod

@@ -59,7 +59,7 @@ describe("room engine", () => {
     migrate(first.sqlite);
     migrate(first.sqlite);
     const rows = first.sqlite.prepare("SELECT COUNT(*) AS n FROM schema_migrations").get() as { n: number };
-    expect(rows.n).toBe(1);
+    expect(rows.n).toBe(2);
     first.sqlite.prepare("INSERT INTO rooms (id, code, host_player_id, version, status, pot_unit_type, pot_unit_label, unit_scale, payout_mode, default_ante_minor, scoring_variant, drink_window_sec, simultaneous_reveal, created_at, expires_at) VALUES ('11111111-1111-4111-8111-111111111111', 'ABCD', NULL, 1, 'LOBBY', 'points', 'pts', 1, 'winner_takes_pot', 5, 'g_crossbar', 60, 1, 1, 2)").run();
     first.sqlite.prepare("INSERT INTO players (id, room_id, nickname, avatar_emoji, nickname_key, session_token_hash, is_active, joined_at) VALUES ('22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111', 'A', '🍺', 'a', 'abc', 1, 1)").run();
     first.sqlite.prepare("INSERT INTO command_receipts (player_id, command_id, action_key, committed_version) VALUES ('22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333', 'rooms.create', 1)").run();

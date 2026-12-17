@@ -17,7 +17,7 @@ CV_BACKEND=heuristic uv run uvicorn app.main:app --host 127.0.0.1 --port 8001 --
 
 Wire shapes match `packages/shared/fixtures/cv-contract.json`. Do not copy that file into this app.
 
-`CV_BACKEND=heuristic` is the synthetic demo (`modelVersion` `heuristic-dev`). It is not a pub verifier. `NODE_ENV=production` refuses it.
+`CV_BACKEND=heuristic` (`modelVersion` `heuristic-dev`) scores a photographed pint from the pale head and the black stout. The player places the G on that glass. Painted marker fixtures still use the old colors. `NODE_ENV=production` refuses this backend.
 
 `CV_BACKEND=onnx` loads `stage1_pint.onnx`, `stage2_split_line.onnx`, and `manifest.json` from `MODEL_DIR` (default `./models`) once at startup. Missing weights, a bad hash, or a failed smoke run leave the process not ready. It never falls back to the heuristic.
 

@@ -1,4 +1,4 @@
-"""Synthetic demo backend. It finds painted markers; it is not a pub verifier."""
+"""Synthetic markers, and photographed pints read from the stout."""
 
 from __future__ import annotations
 
@@ -40,6 +40,10 @@ def _mask(rgb: np.ndarray, color: tuple[int, int, int]) -> np.ndarray:
     return np.all(diff <= COLOR_TOLERANCE, axis=2)
 
 
+def painted_glass(rgb: np.ndarray) -> bool:
+    return bool(_mask(rgb, MARKER_COLORS[CLASS_GLASS]).any())
+
+
 def _bbox(mask: np.ndarray) -> tuple[Box, int] | None:
     ys, xs = np.nonzero(mask)
     if xs.size < MIN_PIXELS:
@@ -52,10 +56,13 @@ class HeuristicDetector:
     """Color ranges for landmarks, and the strongest light-to-dark step for the seam."""
 
     def detect_landmarks(self, rgb: np.ndarray) -> list[Detection]:
-        found: list[Detection] = []
         glass = _bbox(_mask(rgb, MARKER_COLORS[CLASS_GLASS]))
         if glass is None:
-            return []
+            from app.detector_photo import landmarks_for_pint, read_contrast_pint
+
+            pint = read_contrast_pint(rgb)
+            return [] if pint is None else landmarks_for_pint(pint)
+        found: list[Detection] = []
         glass_box, _count = glass
         found.append(Detection(CLASS_GLASS, MARKER_CONFIDENCE, glass_box))
 

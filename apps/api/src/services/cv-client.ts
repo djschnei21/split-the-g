@@ -15,10 +15,33 @@ import {
 } from "@split-the-g/shared";
 import { CV_TIMEOUT_MS, MAX_CV_RESPONSE_BYTES } from "../limits.js";
 
+export type GlassPlacement = { glassTop: number; glassBottom: number; suggestedY: number };
+
 export type CvOutcome =
-  | { ok: true; kind: "before"; isGuinness00: boolean }
-  | { ok: true; kind: "after"; inputs: ScoreInputs; scoreQ: number }
+  | { ok: true; kind: "before"; isGuinness00: boolean; placement: GlassPlacement | null }
+  | {
+      ok: true;
+      kind: "after";
+      inputs: ScoreInputs;
+      scoreQ: number;
+      glassTop: number;
+      glassBottom: number;
+      detectedY: number;
+    }
   | { ok: false; code: ApiErrorCode };
+
+function placementOf(value: {
+  glassTop?: number;
+  glassBottom?: number;
+  suggestedY?: number;
+}): GlassPlacement | null {
+  const { glassTop, glassBottom, suggestedY } = value;
+  if (glassTop === undefined || glassBottom === undefined || suggestedY === undefined) return null;
+  if (!(glassBottom > glassTop)) return null;
+  const fraction = (suggestedY - glassTop) / (glassBottom - glassTop);
+  if (!(fraction >= 0 && fraction <= 1)) return null;
+  return { glassTop, glassBottom, suggestedY };
+}
 
 const RETAKES = new Set<string>(RETAKE_CODES);
 
@@ -68,7 +91,12 @@ export async function postCv(opts: {
       if (!parsed.success || !parsed.data.ok || !("verified" in parsed.data)) {
         return { ok: false, code: "CV_UNAVAILABLE" };
       }
-      return { ok: true, kind: "before", isGuinness00: parsed.data.isGuinness00 };
+      return {
+        ok: true,
+        kind: "before",
+        isGuinness00: parsed.data.isGuinness00,
+        placement: placementOf(parsed.data),
+      };
     }
     const parsed = afterResponseSchema.safeParse(json);
     if (!parsed.success || !parsed.data.ok || !("geometry" in parsed.data)) {
@@ -76,7 +104,15 @@ export async function postCv(opts: {
     }
     try {
       const inputs = scoreInputsFromGeometry(parsed.data.geometry, opts.variant);
-      return { ok: true, kind: "after", inputs, scoreQ: computeSplitScore(inputs).scoreQ };
+      return {
+        ok: true,
+        kind: "after",
+        inputs,
+        scoreQ: computeSplitScore(inputs).scoreQ,
+        glassTop: parsed.data.geometry.glassBox.y1,
+        glassBottom: parsed.data.geometry.glassBox.y2,
+        detectedY: parsed.data.geometry.detectedY,
+      };
     } catch (err) {
       if (err instanceof ScoringError) return { ok: false, code: err.reasonCode };
       return { ok: false, code: "CV_UNAVAILABLE" };

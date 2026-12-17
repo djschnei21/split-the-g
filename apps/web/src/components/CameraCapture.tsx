@@ -2,6 +2,7 @@ import { MAX_IMAGE_BYTES } from "@split-the-g/shared";
 import { Camera, Flashlight, ShieldCheck, Smartphone, X } from "lucide-react";
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type ChangeEvent,
@@ -36,8 +37,13 @@ type Props = {
 /** A held shutter opens the tester file picker. A shorter press stays the live shutter. */
 export const SHUTTER_HOLD_MS = 600;
 
+/** A generic bowl, larger than the pint, the way a face outline is larger than a face. */
+const BOWL =
+  "M26 24C18 62 10 100 22 146C30 174 42 186 60 188C78 186 90 174 98 146C110 100 102 62 94 24C86 14 34 14 26 24Z";
+
 export function CameraCapture({ title, retain, busy, onShot }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const maskId = `pint-cut-${useId().replace(/:/g, "")}`;
   const boxRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<CameraSession | null>(null);
   const tiltStop = useRef<(() => void) | null>(null);
@@ -247,7 +253,9 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
       </div>
       <p className="muted">
         {showVideo
-          ? "Keep the phone level. Fit the rim, logo and base in the frame."
+          ? retain
+            ? "Fit the glass inside the outline again. A small shift or tilt is fine."
+            : "Fit the whole glass inside the outline."
           : `${retain ? "Take your sip, then set the glass down." : "Set a full, settled pint on a flat table."} Face the logo toward you and show the whole glass.`}
       </p>
       {browserHint ? <p className="notice">{browserHint}</p> : null}
@@ -260,7 +268,16 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
             className="guide"
             style={{ left: guide.left + (guide.width - guideWidth) / 2, top: guide.top, width: guideWidth, height: guide.height }}
           >
-            <div className="guide-frame" />
+            <svg viewBox="0 0 120 200" preserveAspectRatio="xMidYMid meet">
+              <defs>
+                <mask id={maskId}>
+                  <rect width="120" height="200" fill="white" />
+                  <path d={BOWL} fill="black" />
+                </mask>
+              </defs>
+              <rect width="120" height="200" fill="rgba(0,0,0,0.45)" mask={`url(#${maskId})`} />
+              <path d={BOWL} fill="none" stroke="#ffc455" strokeWidth="3" />
+            </svg>
           </div>
         ) : null}
       </div>
