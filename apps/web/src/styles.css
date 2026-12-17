@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+@theme {
+  --color-stout: #120e0a;
+  --color-cream: #f5eedb;
+  --color-gold: #c89b3c;
+  --color-foam: #efe6d2;
+  --font-sans: system-ui, "Segoe UI", sans-serif;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #120e0a;
+  color: #f5eedb;
+  font-family: var(--font-sans);
+  padding:
+    env(safe-area-inset-top)
+    env(safe-area-inset-right)
+    env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+:focus-visible {
+  outline: 2px solid #c89b3c;
+  outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+img,
+video,
+canvas {
+  max-width: 100%;
+}
