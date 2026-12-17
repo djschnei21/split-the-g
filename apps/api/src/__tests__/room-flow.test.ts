@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as pathJoin, relative } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AFTER_JOB_MS } from "../limits.js";
 import { loadConfig } from "../config.js";
 import { openDatabase } from "../db/client.js";
 import { migrate } from "../db/migrate.js";
 import {
   assertNoLeak,
+  beforeOk,
   boot,
   call,
   connect,
@@ -275,6 +277,36 @@ describe("room engine", () => {
     const finished = await pending;
     expect(finished.statusCode).toBe(409);
     expect((lab.sqlite.prepare("SELECT COUNT(*) AS n FROM attempts").get() as { n: number }).n).toBe(0);
+  });
+
+  it("does not commit a timed-out CV result or clear its in-flight replacement", async () => {
+    const cv = hangingCv();
+    const lab = await boot({ fetchImpl: cv.fetchImpl });
+    labs.push(lab);
+    const { host, room: { room: { code } } } = await create(lab.app);
+    const guest = await joinRoom(lab.app, code, "Bea");
+    const started = await call(lab.app, "POST", `/api/rooms/${code}/rounds`, {
+      token: host,
+      body: { expectedVersion: guest.room.room.version },
+    });
+    const url = `/api/rooms/${code}/rounds/${started.json().room.round.id}/before-snap`;
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const first = snap(lab.app, url, host);
+      const oldJob = await cv.hang();
+      clock.mockReturnValue(now + AFTER_JOB_MS + 1);
+      const second = snap(lab.app, url, host);
+      const newJob = await cv.hang();
+      oldJob.release(beforeOk());
+      const stale = await first;
+      newJob.release({ ...beforeOk(), isGuinness00: true });
+      const replacement = await second;
+      expect(stale.json()).toMatchObject({ error: { code: "CV_UNAVAILABLE" } });
+      expect(replacement.json().room.round.attempts).toMatchObject([{ isGuinness00: true }]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("waits for an in-flight after snap at the deadline, then reveals", async () => {

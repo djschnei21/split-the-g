@@ -5,6 +5,7 @@ import { assertJson, commandId, parseBody, sendMutation, tokenHash } from "../ht
 import { roomCodeSchema } from "@split-the-g/shared";
 import { CommandError } from "../services/commands.js";
 import { postCv } from "../services/cv-client.js";
+import type { SnapJob } from "../services/expiry-job.js";
 import { inspectJpeg } from "../services/jpeg.js";
 import { buildSnapshot } from "../services/snapshot.js";
 import type { Runtime } from "../runtime.js";
@@ -85,18 +86,18 @@ export async function registerRoundRoutes(app: FastifyInstance, runtime: Runtime
     });
 
     snap.post("/api/rooms/:code/rounds/:roundId/before-snap", { bodyLimit: MAX_IMAGE_BYTES }, async (request, reply) => {
-      const { code, roundId } = ids(request);
-      const hash = tokenHash(request, "member");
-      const id = commandId(request);
       const body = request.body as Buffer;
-      let jobKey: string | undefined;
+      let job: SnapJob | undefined;
       try {
+        const { code, roundId } = ids(request);
+        const hash = tokenHash(request, "member");
+        const id = commandId(request);
         inspectJpeg(body);
         const admission = runtime.engine.admitSnap(code, hash, id, roundId, "before");
         if (admission.kind === "replay") {
           return reply.code(200).send({ room: buildSnapshot(runtime.sqlite, admission.roomId, admission.playerId, runtime.now()) });
         }
-        jobKey = admission.jobKey;
+        job = admission.job;
         const outcome = await postCv({
           fetchImpl: runtime.fetchImpl,
           baseUrl: runtime.config.cvServiceUrl,
@@ -106,31 +107,31 @@ export async function registerRoundRoutes(app: FastifyInstance, runtime: Runtime
         });
         if (!outcome.ok) throw new CommandError(outcome.code, outcome.code === "INVALID_IMAGE" ? 400 : undefined);
         if (outcome.kind !== "before") throw new CommandError("CV_UNAVAILABLE");
-        const result = runtime.engine.completeBefore(code, hash, id, roundId, admission.jobKey, outcome.isGuinness00);
+        const result = runtime.engine.completeBefore(code, hash, id, job, outcome.isGuinness00);
         return sendMutation(runtime, reply, result);
       } finally {
         body.fill(0);
-        if (jobKey) {
-          runtime.jobs.release(jobKey);
-          const roomId = runtime.engine.closeSnaps(roundId);
+        if (job) {
+          runtime.jobs.release(job);
+          const roomId = runtime.engine.closeSnaps(job.roundId);
           if (roomId) runtime.changed(roomId);
         }
       }
     });
 
     snap.post("/api/rooms/:code/rounds/:roundId/after-snap", { bodyLimit: MAX_IMAGE_BYTES }, async (request, reply) => {
-      const { code, roundId } = ids(request);
-      const hash = tokenHash(request, "member");
-      const id = commandId(request);
       const body = request.body as Buffer;
-      let jobKey: string | undefined;
+      let job: SnapJob | undefined;
       try {
+        const { code, roundId } = ids(request);
+        const hash = tokenHash(request, "member");
+        const id = commandId(request);
         inspectJpeg(body);
         const admission = runtime.engine.admitSnap(code, hash, id, roundId, "after");
         if (admission.kind === "replay") {
           return reply.code(200).send({ room: buildSnapshot(runtime.sqlite, admission.roomId, admission.playerId, runtime.now()) });
         }
-        jobKey = admission.jobKey;
+        job = admission.job;
         const outcome = await postCv({
           fetchImpl: runtime.fetchImpl,
           baseUrl: runtime.config.cvServiceUrl,
@@ -140,7 +141,7 @@ export async function registerRoundRoutes(app: FastifyInstance, runtime: Runtime
         });
         if (!outcome.ok) throw new CommandError(outcome.code, outcome.code === "INVALID_IMAGE" ? 400 : undefined);
         if (outcome.kind !== "after") throw new CommandError("CV_UNAVAILABLE");
-        const result = runtime.engine.completeAfter(code, hash, id, roundId, admission.jobKey, {
+        const result = runtime.engine.completeAfter(code, hash, id, job, {
           scoreQ: outcome.scoreQ,
           targetY: outcome.inputs.targetY,
           gHeight: outcome.inputs.gHeight,
@@ -151,9 +152,9 @@ export async function registerRoundRoutes(app: FastifyInstance, runtime: Runtime
         return sendMutation(runtime, reply, result);
       } finally {
         body.fill(0);
-        if (jobKey) {
-          runtime.jobs.release(jobKey);
-          const roomId = runtime.engine.closeSnaps(roundId);
+        if (job) {
+          runtime.jobs.release(job);
+          const roomId = runtime.engine.closeSnaps(job.roundId);
           if (roomId) runtime.changed(roomId);
         }
       }

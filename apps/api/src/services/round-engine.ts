@@ -28,7 +28,7 @@ import { DRINK_START_BUFFER_SEC, HOST_CLAIM_DELAY_MS, MIN_SETTLE_DELAY_MS, REVIE
 import type { PlayerRow, RoomRow } from "./auth-token.js";
 import { playerByHash, requireMember } from "./auth-token.js";
 import { actionKey, bumpVersion, CommandError, gateReceipt, immediate, saveReceipt } from "./commands.js";
-import { revealRoundNow, type JobRegistry } from "./expiry-job.js";
+import { revealRoundNow, type JobRegistry, type SnapJob } from "./expiry-job.js";
 import { allocateCode } from "./room-code.js";
 
 export type Mutation =
@@ -360,7 +360,7 @@ export class RoundEngine {
 
   admitSnap(code: string, tokenHash: string, commandId: string, roundId: string, phase: "before" | "after"):
     | { kind: "replay"; roomId: string; playerId: string }
-    | { kind: "ready"; roomId: string; playerId: string; variant: ScoringVariant; jobKey: string } {
+    | { kind: "ready"; roomId: string; playerId: string; variant: ScoringVariant; job: SnapJob } {
     const route = phase === "before" ? "rounds.before" : "rounds.after";
     const key = actionKey(route, [roundId], null, true);
     const ready = immediate(this.deps.sqlite, () => {
@@ -384,13 +384,14 @@ export class RoundEngine {
       return { replay: false as const, roomId: room.id, playerId: player.id, variant: round.scoring_variant };
     });
     if (ready.replay) return { kind: "replay", roomId: ready.roomId, playerId: ready.playerId };
-    const jobKey = this.deps.jobs.key(roundId, ready.playerId, phase);
-    if (!this.deps.jobs.tryAdd(jobKey, roundId)) throw new CommandError("IN_FLIGHT");
-    return { kind: "ready", roomId: ready.roomId, playerId: ready.playerId, variant: ready.variant, jobKey };
+    const job = this.deps.jobs.tryAdd(roundId, ready.playerId, phase);
+    if (!job) throw new CommandError("IN_FLIGHT");
+    return { kind: "ready", roomId: ready.roomId, playerId: ready.playerId, variant: ready.variant, job };
   }
 
-  completeBefore(code: string, tokenHash: string, commandId: string, roundId: string, jobKey: string, isGuinness00: boolean): Mutation {
-    if (!this.deps.jobs.fresh(jobKey)) throw new CommandError("CV_UNAVAILABLE");
+  completeBefore(code: string, tokenHash: string, commandId: string, job: SnapJob, isGuinness00: boolean): Mutation {
+    if (!this.deps.jobs.fresh(job)) throw new CommandError("CV_UNAVAILABLE");
+    const { roundId } = job;
     const key = actionKey("rounds.before", [roundId], null, true);
     return this.mutate(code, tokenHash, commandId, key, ({ room, player }) => {
       const round = this.roundForSnap(room, roundId);
@@ -413,8 +414,9 @@ export class RoundEngine {
     });
   }
 
-  completeAfter(code: string, tokenHash: string, commandId: string, roundId: string, jobKey: string, score: ScoreWrite): Mutation {
-    if (!this.deps.jobs.fresh(jobKey)) throw new CommandError("CV_UNAVAILABLE");
+  completeAfter(code: string, tokenHash: string, commandId: string, job: SnapJob, score: ScoreWrite): Mutation {
+    if (!this.deps.jobs.fresh(job)) throw new CommandError("CV_UNAVAILABLE");
+    const { roundId } = job;
     const key = actionKey("rounds.after", [roundId], null, true);
     return this.mutate(code, tokenHash, commandId, key, ({ room, player }) => {
       const round = this.roundForSnap(room, roundId);
