@@ -1,0 +1,7 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+
+# Reviewed install scripts. esbuild's postinstall fetches its platform binary for Vitest.
+allowBuilds:
+  esbuild: true
