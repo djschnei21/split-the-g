@@ -34,6 +34,7 @@ test("offers both entry points on small phones and recovers from a missing room"
   await expect(page.getByRole("button", { name: "Join a room" })).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "How to play" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Got it" })).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Got it" }).click();
   await page.getByRole("button", { name: "Join a room" }).click();
   await page.getByLabel("Room code").fill("1");
@@ -50,9 +51,11 @@ test("offers both entry points on small phones and recovers from a missing room"
   await host.page.getByRole("button", { name: "Create room" }).click();
   await expect(host.page.getByTestId("room-code")).toBeVisible();
   await page.getByRole("button", { name: "Check again" }).click();
-  await page.getByRole("button", { name: "Shamrock" }).click();
+  await expect(page.getByText("Wager unit: pts")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Shamrock" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Star" }).click();
   await join(page, "Bee");
-  await expect(page.getByLabel("Players", { exact: true })).toContainText("☘️");
+  await expect(page.getByLabel("Players", { exact: true })).toContainText("⭐");
   await page.getByRole("button", { name: "Home" }).click();
   await page.getByRole("button", { name: "Return to room 2345" }).click();
   await expect(page.getByText("Bee")).toBeVisible();
@@ -93,6 +96,10 @@ test("keeps room edits through a join and supports individually revealed scores"
   await page.getByRole("button", { name: "Keep" }).click();
   await page.getByRole("button", { name: "Start round" }).click();
   await page.getByRole("button", { name: "Open camera" }).click();
+  const guide = page.locator(".guide-frame");
+  await expect(guide).toBeVisible();
+  expect(await guide.evaluate((el) => el.clientHeight > el.clientWidth)).toBe(true);
+  await expect(page.getByRole("button", { name: "Check phone tilt" })).toBeVisible();
   await page.getByRole("button", { name: "Close camera" }).click();
   await expect(page.locator("video")).toHaveJSProperty("srcObject", null);
   for (const seat of [host, guest]) {
@@ -130,6 +137,7 @@ test("plays a round from invite through settle without keeping a photo", async (
   await expect(host.page.getByRole("button", { name: "Start round" })).toBeEnabled();
   await host.page.getByRole("button", { name: "Start round" }).click();
   await expect(host.page.getByRole("heading", { name: "Before the pint" })).toBeVisible();
+  await expect(host.page.getByText("Pot 0 pts")).toHaveCount(0);
 
   table.dropNextBeforeAck = true;
   await snap(host.page, "Full pint check");
@@ -139,6 +147,7 @@ test("plays a round from invite through settle without keeping a photo", async (
   await host.page.getByRole("button", { name: "Lock wager" }).click();
   await bea.page.getByRole("button", { name: "Lock wager" }).click();
   await cal.page.getByRole("button", { name: "Lock wager" }).click();
+  await expect(host.page.getByText("Pot 15 pts")).toBeVisible();
   await expect(host.page.getByRole("button", { name: "Sláinte" })).toBeEnabled();
   await host.page.getByRole("button", { name: "Sláinte" }).click();
   await expect(host.page.getByRole("heading", { name: "Drinking" })).toBeVisible();
@@ -153,13 +162,18 @@ test("plays a round from invite through settle without keeping a photo", async (
   await expect(host.page.getByRole("region", { name: "Scores" })).not.toContainText(/Closest split|\d+\.\d+/);
   await snap(bea.page, "Photograph the split");
   await snap(cal.page, "Photograph the split");
-  await expect(host.page.getByRole("heading", { name: "Adjust the line" })).toBeVisible();
+  const adjust = host.page.getByRole("button", { name: /Adjust the line/ });
+  await expect(adjust).toHaveAttribute("aria-expanded", "false");
+  await expect(host.page.getByRole("heading", { name: "Ready to settle?" })).toBeVisible();
+  await adjust.click();
   await expect(host.page.getByLabel("Your pint with the measured line")).toBeVisible();
 
   await host.page.evaluate(() => {
     Object.defineProperty(Document.prototype, "visibilityState", { configurable: true, get: () => "hidden" });
     document.dispatchEvent(new Event("visibilitychange"));
   });
+  await expect(host.page.getByLabel("Your pint with the measured line")).toHaveCount(0);
+  await adjust.click();
   await expect(host.page.getByText("Photo unavailable — compare the pint at the table.")).toBeVisible();
   await host.page.getByRole("button", { name: "Move line up" }).click();
   await host.page.getByRole("button", { name: "Propose adjustment" }).click();

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { computeSplitScore, formatScore, type RoomSnapshot } from "@split-the-g/shared";
 import { nudgeCommand, stepLineY } from "../lib/nudge-geometry";
 import { canProposeNudge, myAttempt, seatById } from "../lib/room-view";
@@ -18,6 +19,7 @@ export function DisputeModal({ room, nowMs, frame, busy, onNudge, onVote }: Prop
   const attempt = myAttempt(room);
   const inputs = attempt?.ownReview ?? null;
   const [proposedY, setProposedY] = useState<number | null>(null);
+  const [editing, setEditing] = useState(false);
   if (!room.round || room.round.status !== "REVIEW") return null;
   const line = proposedY ?? inputs?.approvedY ?? inputs?.detectedY ?? null;
   let preview: { signedDelta: number; scoreQ: number } | null = null;
@@ -72,11 +74,16 @@ export function DisputeModal({ room, nowMs, frame, busy, onNudge, onVote }: Prop
         );
       })}
       {attempt && inputs && line !== null && canAdjust ? (
+        <h2>
+          <button type="button" className="adjust-toggle row" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+            Adjust the line
+            <span className="muted">{Math.ceil((end - nowMs) / 1000)}s left</span>
+            <ChevronDown />
+          </button>
+        </h2>
+      ) : null}
+      {editing && attempt && inputs && line !== null && canAdjust ? (
         <>
-          <div className="row">
-            <h2>Adjust the line</h2>
-            <span className="eyebrow">{Math.ceil((end - nowMs) / 1000)}s left</span>
-          </div>
           <p className="muted">
             If the measurement looks off, move the orange line to the foam. The table votes on your change.
           </p>
@@ -97,14 +104,16 @@ export function DisputeModal({ room, nowMs, frame, busy, onNudge, onVote }: Prop
               Provisional score <strong className="score">{formatScore(preview.scoreQ)}</strong>
             </p>
           ) : null}
-          <button
-            type="button"
-            className="btn primary"
-            disabled={busy || line === (inputs.approvedY ?? inputs.detectedY)}
-            onClick={() => void onNudge(nudgeCommand(attempt.nudgeCount + 1, line))}
-          >
-            Propose adjustment
-          </button>
+          {line !== (inputs.approvedY ?? inputs.detectedY) ? (
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy}
+              onClick={() => void onNudge(nudgeCommand(attempt.nudgeCount + 1, line))}
+            >
+              Propose adjustment
+            </button>
+          ) : null}
         </>
       ) : null}
     </section>

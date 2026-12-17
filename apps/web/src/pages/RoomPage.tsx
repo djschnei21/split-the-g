@@ -147,7 +147,7 @@ export function RoomPage() {
   const sideBets = settings.payoutMode === "side_bets";
   const amount = formatMinor(settings.defaultAnteMinor, settings.unitScale, settings.potUnitLabel);
   const pot =
-    round && settings.payoutMode === "winner_takes_pot"
+    round && settings.payoutMode === "winner_takes_pot" && (round.status !== "BEFORE_SNAP" || round.potTotalMinor > 0)
       ? formatMinor(round.potTotalMinor, settings.unitScale, settings.potUnitLabel)
       : null;
   const drinkBlock = startDrinkBlock(snapshot);
@@ -327,7 +327,7 @@ export function RoomPage() {
       {round?.status === "DRINKING" ? (
         <>
           {round.drinkDeadlineAt !== null ? (
-            <div role="timer" className="timer row">
+            <div role="timer" className="timer row" data-urgent={round.drinkDeadlineAt - nowMs <= 20_000}>
               <span className="flex items-center gap-2">
                 <Clock3 /> Time left
               </span>
@@ -393,7 +393,7 @@ export function RoomPage() {
                     : settleReason}
                 </p>
               ) : null}
-              <label className="check">
+              <label className="check confirm">
                 <input
                   type="checkbox"
                   checked={confirmSettle}

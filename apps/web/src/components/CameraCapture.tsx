@@ -1,4 +1,4 @@
-import { Camera, Flashlight, Scaling, ShieldCheck, X } from "lucide-react";
+import { Camera, Flashlight, ShieldCheck, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { containRect, type Box } from "../lib/nudge-geometry";
 import { beginCamera, type CameraPhase, type CameraSession, type CaptureFrame } from "../lib/camera";
@@ -128,6 +128,8 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
   }
 
   const torchAvailable = phase && "torchAvailable" in phase ? phase.torchAvailable : false;
+  // Keep a tall pint-shaped guide inside the visible image, even on a wide camera feed.
+  const guideWidth = guide ? Math.min(guide.width, guide.height * 0.7) : 0;
   const level = tilt?.visible
     ? classifyTilt(tilt.beta, isUprightPortrait(window.innerWidth, window.innerHeight), true)
     : tilt;
@@ -160,7 +162,7 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
           <div
             aria-hidden="true"
             className="guide"
-            style={{ left: guide.left, top: guide.top, width: guide.width, height: guide.height }}
+            style={{ left: guide.left + (guide.width - guideWidth) / 2, top: guide.top, width: guideWidth, height: guide.height }}
           >
             <div className="guide-frame" />
           </div>
@@ -211,7 +213,7 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
             </button>
           ) : null}
           <button type="button" className="btn" onClick={showLevel}>
-            <Scaling /> Show level
+            <Smartphone /> Check phone tilt
           </button>
         </div>
       ) : (

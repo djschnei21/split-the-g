@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, RefreshCw, ShieldCheck, Target, Trophy, UsersRound } from "lucide-react";
-import { DEFAULT_AVATAR, type AvatarEmoji, type RoomPreview } from "@split-the-g/shared";
+import { ArrowRight, Coins, RefreshCw, ShieldCheck, Target, Trophy, UsersRound } from "lucide-react";
+import { AVATAR_EMOJIS, DEFAULT_AVATAR, type AvatarEmoji, type RoomPreview } from "@split-the-g/shared";
 import { readNickname } from "../lib/amounts";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { ApiError, createApiClient } from "../lib/api-client";
@@ -29,7 +29,10 @@ export function JoinPage({ code }: { code: string }) {
     void api
       .preview(code)
       .then((next) => {
-        if (!cancelled) setPreview(next);
+        if (cancelled) return;
+        setPreview(next);
+        // Vary the suggested avatar by seat without restricting anyone's choice.
+        setAvatar(AVATAR_EMOJIS[next.playerCount % AVATAR_EMOJIS.length] ?? DEFAULT_AVATAR);
       })
       .catch((caught: unknown) => {
         if (cancelled) return;
@@ -92,7 +95,10 @@ export function JoinPage({ code }: { code: string }) {
                   : "Round in progress"}
             </p>
             <p>
-              <Trophy /> {modeLabel(preview.payoutMode)} · {preview.potUnitLabel}
+              <Trophy /> {modeLabel(preview.payoutMode)}
+            </p>
+            <p>
+              <Coins /> Wager unit: {preview.potUnitLabel}
             </p>
             <p>
               <Target /> {variantLabel(preview.scoringVariant)}

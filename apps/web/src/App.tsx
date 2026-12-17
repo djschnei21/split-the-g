@@ -80,28 +80,25 @@ function HowToPlay() {
           <li>
             <UsersRound />
             <div>
-              <h3>Get the table together</h3>Host a room or join with a code. Check the target and the stakes before you
-              play.
+              <h3>Get the table together</h3>Host or join a room. Check the target and stakes.
             </div>
           </li>
           <li>
             <Camera />
             <div>
-              <h3>Snap a full pint</h3>Face the logo toward the camera. Once the photo checks out, lock in your wager.
+              <h3>Snap a full pint</h3>Show the logo and the full glass, then lock in your wager.
             </div>
           </li>
           <li>
             <Beer />
             <div>
-              <h3>Wait for Sláinte</h3>When the host starts the timer, take a sip. Aim to land the foam line on the target,
-              then snap the pint again.
+              <h3>Wait for Sláinte</h3>When the timer starts, sip to the target. Snap the pint again.
             </div>
           </li>
           <li>
             <Trophy />
             <div>
-              <h3>Compare your splits</h3>The closer to the line, the higher the score. Review adjustments together, then
-              settle up in person.
+              <h3>Compare your splits</h3>Closest scores highest. Review the lines and settle up in person.
             </div>
           </li>
         </ol>
