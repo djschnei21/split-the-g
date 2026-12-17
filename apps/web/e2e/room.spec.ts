@@ -11,6 +11,8 @@ test("serves the three app paths and nothing else", async ({ request }) => {
 
 test("names the three modes and targets before a room exists", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.getByText("Room settings").click();
   await page.getByLabel("Payout").selectOption("loser_buys_round");
   await expect(page.getByText("Loser buys the round at 5 pts a person.")).toBeVisible();
   await page.getByLabel("Payout").selectOption("side_bets");
@@ -21,7 +23,42 @@ test("names the three modes and targets before a room exists", async ({ page }) 
   await page.getByLabel("Target").selectOption("top_of_guinness");
   await expect(page.getByText("Top of GUINNESS.")).toBeVisible();
   await page.getByLabel("Target").selectOption("g_crossbar");
-  await expect(page.getByText("Through the G.")).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Through the G.")).toBeVisible();
+});
+
+test("offers both entry points on small phones and recovers from a missing room", async ({ browser }) => {
+  const table = new Table();
+  const { page, context } = await seat(browser, table);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(page.getByRole("button", { name: "Create a room" })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Join a room" })).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "How to play" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Got it" }).click();
+  await page.getByRole("button", { name: "Join a room" }).click();
+  await page.getByLabel("Room code").fill("1");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("alert")).toContainText("four characters");
+  await page.getByLabel("Room code").fill("2345");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("alert")).toContainText("isn't available");
+  await expect(page.getByText("Checking the room…")).toHaveCount(0);
+
+  const host = await seat(browser, table);
+  await host.page.getByRole("button", { name: "Create a room" }).click();
+  await host.page.getByLabel("Nickname").fill("Ada");
+  await host.page.getByRole("button", { name: "Create room" }).click();
+  await expect(host.page.getByTestId("room-code")).toBeVisible();
+  await page.getByRole("button", { name: "Check again" }).click();
+  await page.getByRole("button", { name: "Shamrock" }).click();
+  await join(page, "Bee");
+  await expect(page.getByLabel("Players", { exact: true })).toContainText("☘️");
+  await page.getByRole("button", { name: "Home" }).click();
+  await page.getByRole("button", { name: "Return to room 2345" }).click();
+  await expect(page.getByText("Bee")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await context.close();
+  await host.context.close();
 });
 
 test("plays a round from invite through settle without keeping a photo", async ({ browser }) => {
@@ -30,6 +67,7 @@ test("plays a round from invite through settle without keeping a photo", async (
   const bea = await seat(browser, table);
   const cal = await seat(browser, table);
 
+  await host.page.getByRole("button", { name: "Create a room" }).click();
   await host.page.getByLabel("Nickname").fill("Ada");
   await host.page.getByRole("button", { name: "Create room" }).click();
   await expect(host.page.getByTestId("room-code")).toHaveText("2345");
@@ -86,7 +124,7 @@ test("plays a round from invite through settle without keeping a photo", async (
   await expect(host.page.getByRole("button", { name: /pay|cashu/i })).toHaveCount(0);
   await expect(bea.page.getByRole("button", { name: "Leave room" })).toBeVisible();
   await bea.page.getByRole("button", { name: "Leave room" }).click();
-  await expect(bea.page.getByRole("heading", { name: "Create a room" })).toBeVisible();
+  await expect(bea.page.getByRole("button", { name: "Create a room" })).toBeVisible();
 
   await expect.poll(() => host.page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
@@ -128,7 +166,9 @@ test("shows loser exposure and the side-bet ready label", async ({ browser }) =>
   const loser = new Table();
   const host = await seat(browser, loser);
   const guest = await seat(browser, loser);
+  await host.page.getByRole("button", { name: "Create a room" }).click();
   await host.page.getByLabel("Nickname").fill("Ada");
+  await host.page.getByText("Room settings").click();
   await host.page.getByLabel("Payout").selectOption("loser_buys_round");
   await host.page.getByRole("button", { name: "Create room" }).click();
   await guest.page.goto("/join/2345");
@@ -141,7 +181,9 @@ test("shows loser exposure and the side-bet ready label", async ({ browser }) =>
   const bets = new Table();
   const banker = await seat(browser, bets);
   const player = await seat(browser, bets);
+  await banker.page.getByRole("button", { name: "Create a room" }).click();
   await banker.page.getByLabel("Nickname").fill("Ada");
+  await banker.page.getByText("Room settings").click();
   await banker.page.getByLabel("Payout").selectOption("side_bets");
   await banker.page.getByRole("button", { name: "Create room" }).click();
   await player.page.goto("/join/2345");

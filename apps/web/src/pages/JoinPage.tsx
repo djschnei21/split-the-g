@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { ArrowRight, RefreshCw, ShieldCheck, Target, Trophy, UsersRound } from "lucide-react";
 import { DEFAULT_AVATAR, type AvatarEmoji, type RoomPreview } from "@split-the-g/shared";
 import { readNickname } from "../lib/amounts";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { ApiError, createApiClient } from "../lib/api-client";
 import { setAppBanner } from "../lib/banner";
+import { inAppBrowserHint } from "../lib/browser-env";
 import { messageFor } from "../lib/messages";
 import { createGuestSecret, loadSeat, saveSeat } from "../lib/session-store";
 import { modeLabel, variantLabel } from "../lib/terms";
@@ -17,21 +19,26 @@ export function JoinPage({ code }: { code: string }) {
   const [avatar, setAvatar] = useState<AvatarEmoji>(DEFAULT_AVATAR);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(0);
   const intent = useRef<{ token: string; key: string } | null>(null);
   const existing = loadSeat();
+  const hint = inAppBrowserHint(navigator.userAgent);
 
   useEffect(() => {
     let cancelled = false;
-    void api.preview(code).then((next) => {
-      if (!cancelled) setPreview(next);
-    }).catch((caught: unknown) => {
-      if (cancelled) return;
-      setError(caught instanceof ApiError ? messageFor(caught) : "That room isn't available.");
-    });
+    void api
+      .preview(code)
+      .then((next) => {
+        if (!cancelled) setPreview(next);
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return;
+        setError(caught instanceof ApiError ? messageFor(caught) : "That room isn't available.");
+      });
     return () => {
       cancelled = true;
     };
-  }, [code]);
+  }, [code, retry]);
 
   async function join() {
     setError(null);
@@ -52,7 +59,7 @@ export function JoinPage({ code }: { code: string }) {
         expiresAt: room.expiresAt,
       });
       intent.current = null;
-      if (!saved.persisted) setAppBanner("A reload will lose your seat. Keep this tab open.");
+      setAppBanner(saved.persisted ? null : "A reload will lose your seat. Keep this tab open.");
       navigate(`/room/${room.code}`);
     } catch (caught) {
       if (caught instanceof ApiError && caught.code !== "NETWORK") intent.current = null;
@@ -63,39 +70,87 @@ export function JoinPage({ code }: { code: string }) {
   }
 
   return (
-    <section className="space-y-4">
-      <h1 className="text-3xl font-semibold">Join room</h1>
-      <p className="font-mono text-3xl tracking-[0.3em]">{code}</p>
-      {preview ? (
-        <p>
-          {preview.playerCount} seated · {preview.potUnitLabel} · {modeLabel(preview.payoutMode)} · {variantLabel(preview.scoringVariant)} · {preview.status}
-        </p>
-      ) : (
-        <p>Checking the room…</p>
-      )}
-      <p className="text-sm text-cream/80">If the round has already started, you'll watch until the next one.</p>
+    <main className="stack">
+      <h1>Join room</h1>
+      {hint ? <p className="notice">{hint}</p> : null}
+      <div className="ticket stack">
+        <div className="row">
+          <div>
+            <p className="eyebrow">Room code</p>
+            <p className="code">{code}</p>
+          </div>
+          <img src="/pint.svg" width="115" height="92" alt="" />
+        </div>
+        {preview ? (
+          <div className="ticket-info">
+            <p>
+              <UsersRound /> {preview.playerCount} seated ·{" "}
+              {preview.status === "LOBBY"
+                ? "In the lobby"
+                : preview.status === "SETTLED"
+                  ? "Between rounds"
+                  : "Round in progress"}
+            </p>
+            <p>
+              <Trophy /> {modeLabel(preview.payoutMode)} · {preview.potUnitLabel}
+            </p>
+            <p>
+              <Target /> {variantLabel(preview.scoringVariant)}
+            </p>
+          </div>
+        ) : !error ? (
+          <p role="status">Checking the room…</p>
+        ) : null}
+      </div>
+      {preview && (preview.status === "DRINKING" || preview.status === "REVIEW") ? (
+        <p className="notice">You'll watch this round and play the next one.</p>
+      ) : null}
       {existing?.code === code ? (
-        <button type="button" className="min-h-11 rounded-full border border-cream/40 px-4" onClick={() => navigate(`/room/${code}`)}>
+        <button type="button" className="btn" onClick={() => navigate(`/room/${code}`)}>
           Return to your seat
         </button>
       ) : null}
-      <form
-        className="space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void join();
-        }}
-      >
-        <label className="block text-sm">
-          Nickname
-          <input className="mt-1 min-h-11 w-full rounded-xl border border-cream/30 bg-black/20 px-3" value={nickname} onChange={(event) => setNickname(event.target.value)} />
-        </label>
-        <AvatarPicker value={avatar} onChange={setAvatar} />
-        {error ? <p className="text-gold" role="alert">{error}</p> : null}
-        <button type="submit" className="min-h-11 rounded-full bg-gold px-4 font-semibold text-stout disabled:opacity-50" disabled={busy || !preview}>
-          Join room
-        </button>
-      </form>
-    </section>
+      {preview ? (
+        <form
+          className="stack panel"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void join();
+          }}
+        >
+          <label>
+            Nickname
+            <input
+              autoComplete="nickname"
+              placeholder="Your name at the table"
+              value={nickname}
+              onChange={(event) => setNickname(event.target.value)}
+            />
+          </label>
+          <AvatarPicker value={avatar} onChange={setAvatar} />
+          {error ? <p role="alert">{error}</p> : null}
+          <button type="submit" className="btn primary" disabled={busy}>
+            {busy ? "Joining…" : "Join room"} <ArrowRight />
+          </button>
+        </form>
+      ) : error ? (
+        <>
+          <p role="alert">{error}</p>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setError(null);
+              setRetry((n) => n + 1);
+            }}
+          >
+            <RefreshCw /> Check again
+          </button>
+        </>
+      ) : null}
+      <p className="privacy">
+        <ShieldCheck size={17} /> Photos are never saved
+      </p>
+    </main>
   );
 }
