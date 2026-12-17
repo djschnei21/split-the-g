@@ -24,15 +24,14 @@ describe("session store", () => {
     expect(localStorage.length).toBe(0);
   });
 
-  it("keeps the seat in memory when session storage throws", () => {
-    Object.defineProperty(sessionStorage, "setItem", {
-      configurable: true,
-      value: () => {
-        throw new Error("quota");
-      },
+  it("does not restore a stale seat when a new save fails", () => {
+    saveSeat({ ...seat, code: "ABCD" });
+    vi.spyOn(sessionStorage, "setItem").mockImplementation(() => {
+      throw new Error("quota");
     });
     expect(saveSeat(seat).persisted).toBe(false);
-    expect(loadSeat(1)?.playerId).toBe(seat.playerId);
+    expect(loadSeat(1)).toEqual(seat);
+    expect(sessionStorage.getItem("stg.seat")).toBeNull();
   });
 
   it("mints a 32-byte secret and refuses image-shaped records", () => {

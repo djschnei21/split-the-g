@@ -74,7 +74,7 @@ export class Table {
       if (record.type === "auth") {
         const seat = this.seats.find((item) => item.token === record.token && item.isActive);
         if (!seat || record.code !== this.code || this.expires) {
-          void route.close({ code: this.expires ? 4001 : 1008, reason: this.expires ? "expired" : "unauthorized" });
+          void route.close({ code: this.expires ? 4002 : 4001, reason: this.expires ? "expired" : "unauthorized" });
           return;
         }
         socket.playerId = seat.id;

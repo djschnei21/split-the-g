@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RoomSnapshot } from "@split-the-g/shared";
-import type { ApiClient } from "../lib/api-client";
+import { ApiError, type ApiClient } from "../lib/api-client";
+import type { SocketDeps } from "../lib/ws-client";
 import type { SeatRecord } from "../lib/session-store";
 import { RoomProvider, useRoom, type FrameKey } from "./room-context";
 
@@ -98,30 +99,29 @@ function Probe() {
   );
 }
 
-function renderRoom() {
-  const stops: number[] = [];
-  const client = {
-    getRoom: vi.fn(async () => snapshot(1, "DRINKING")),
-  } as unknown as ApiClient;
-  render(
+function renderRoom(getRoom = async () => snapshot(1, "DRINKING")) {
+  let socket!: SocketDeps;
+  const onSignedOut = vi.fn();
+  const { unmount } = render(
     <RoomProvider
       seat={seat}
-      client={client}
-      connect={() => ({
-        resync() {},
-        stop() {
-          stops.push(1);
-        },
-      })}
-      onSignedOut={() => undefined}
+      client={{ getRoom } as unknown as ApiClient}
+      connect={(deps) => {
+        socket = deps;
+        return { resync() {}, stop() {} };
+      }}
+      onSignedOut={onSignedOut}
     >
       <Probe />
     </RoomProvider>,
   );
-  return { stops, client };
+  return { socket, onSignedOut, unmount };
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("room context", () => {
   it("purges twice, ignores a stale snapshot, reveals once, and drops the frame before settlement", async () => {
@@ -137,8 +137,45 @@ describe("room context", () => {
     expect(screen.getByText("2:frame:round-1")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Settle" }));
     expect(screen.getByText("3:empty:round-1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hold" }));
+    expect(screen.getByText("0")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Drop" }));
     expect(screen.getByText("dropped")).toBeTruthy();
+  });
+
+  it("purges a frame after 30 seconds offline despite polls and reconnects", async () => {
+    const { socket } = renderRoom();
+    await screen.findByText("1:empty:none");
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Hold" }));
+    act(() => {
+      socket.onConnection("offline");
+      vi.advanceTimersByTime(20_000);
+      socket.onConnection("connecting");
+      socket.onConnection("offline");
+      socket.onSnapshot(snapshot(2, "DRINKING"));
+      vi.advanceTimersByTime(9_999);
+    });
+    expect(screen.getByText("2:frame:none")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByText("2:empty:none")).toBeTruthy();
+  });
+
+  it("ends a seat for a room already purged by the server", async () => {
+    const { onSignedOut } = renderRoom(async () => {
+      throw new ApiError(404, "NOT_FOUND", false, "Not found.");
+    });
+    await act(async () => {});
+    expect(onSignedOut).toHaveBeenCalledWith("This room has expired.");
+  });
+
+  it("ignores a late session error after leaving a room", async () => {
+    const { unmount, onSignedOut } = renderRoom(async () => {
+      throw new ApiError(401, "INVALID_SESSION", false, "Invalid session");
+    });
+    unmount();
+    await act(async () => {});
+    expect(onSignedOut).not.toHaveBeenCalled();
   });
 
   it("tears the socket down safely under strict mode", () => {
