@@ -15,8 +15,12 @@ import {
   parseNickname,
   roomExpiresAt,
   RoomLedgerAdapter,
+  scoreInputsFromPair,
+  ScoringError,
   SettlementError,
   UnitError,
+  type AfterOk,
+  type GlassReference,
   type PayoutMode,
   type ScoringVariant,
   type SettlementParticipant,
@@ -102,15 +106,10 @@ type AttemptRow = {
   proposal_expires_at: number | null;
   proposal_host_id: string | null;
   nudge_count: number;
-};
-
-type ScoreWrite = {
-  scoreQ: number;
-  targetY: number;
-  gHeight: number;
-  detectedY: number;
-  nudgeMinY: number;
-  nudgeMaxY: number;
+  target_glass_t: number | null;
+  before_seam_t: number | null;
+  before_bar_t: number | null;
+  letter_t: number | null;
 };
 
 export class RoundEngine {
@@ -366,7 +365,12 @@ export class RoundEngine {
     const ready = immediate(this.deps.sqlite, () => {
       const { room, player } = requireMember(this.deps.sqlite, code, tokenHash, this.deps.now());
       if (gateReceipt(this.deps.sqlite, player.id, commandId, key) === "replay") {
-        return { replay: true as const, roomId: room.id, playerId: player.id, variant: room.scoring_variant as ScoringVariant };
+        return {
+          replay: true as const,
+          roomId: room.id,
+          playerId: player.id,
+          variant: room.scoring_variant as ScoringVariant,
+        };
       }
       const round = this.currentRound(room, roundId);
       const now = this.deps.now();
@@ -386,10 +390,23 @@ export class RoundEngine {
     if (ready.replay) return { kind: "replay", roomId: ready.roomId, playerId: ready.playerId };
     const job = this.deps.jobs.tryAdd(roundId, ready.playerId, phase);
     if (!job) throw new CommandError("IN_FLIGHT");
-    return { kind: "ready", roomId: ready.roomId, playerId: ready.playerId, variant: ready.variant, job };
+    return {
+      kind: "ready",
+      roomId: ready.roomId,
+      playerId: ready.playerId,
+      variant: ready.variant,
+      job,
+    };
   }
 
-  completeBefore(code: string, tokenHash: string, commandId: string, job: SnapJob, isGuinness00: boolean): Mutation {
+  completeBefore(
+    code: string,
+    tokenHash: string,
+    commandId: string,
+    job: SnapJob,
+    isGuinness00: boolean,
+    reference: GlassReference,
+  ): Mutation {
     if (!this.deps.jobs.fresh(job)) throw new CommandError("CV_UNAVAILABLE");
     const { roundId } = job;
     const key = actionKey("rounds.before", [roundId], null, true);
@@ -402,19 +419,24 @@ export class RoundEngine {
         this.deps.sqlite,
         `INSERT INTO attempts (
           id, round_id, player_id, before_verified, before_verified_at, is_guinness_00,
-          wager_locked, wager_amount_minor, after_submitted, dispute_status, nudge_count
-        ) VALUES (?, ?, ?, 1, ?, ?, 0, 0, 0, 'none', 0)`,
+          wager_locked, wager_amount_minor, after_submitted, dispute_status, nudge_count,
+          target_glass_t, before_seam_t, before_bar_t, letter_t
+        ) VALUES (?, ?, ?, 1, ?, ?, 0, 0, 0, 'none', 0, ?, ?, ?, ?)`,
         randomUUID(),
         round.id,
         player.id,
         now,
         isGuinness00 ? 1 : 0,
+        reference.targetT,
+        reference.seamT,
+        reference.barT,
+        reference.letterT,
       );
       return bumpVersion(this.deps.sqlite, room.id, room.version);
     });
   }
 
-  completeAfter(code: string, tokenHash: string, commandId: string, job: SnapJob, score: ScoreWrite): Mutation {
+  completeAfter(code: string, tokenHash: string, commandId: string, job: SnapJob, geometry: AfterOk["geometry"]): Mutation {
     if (!this.deps.jobs.fresh(job)) throw new CommandError("CV_UNAVAILABLE");
     const { roundId } = job;
     const key = actionKey("rounds.after", [roundId], null, true);
@@ -424,6 +446,19 @@ export class RoundEngine {
       const existing = this.attempt(round.id, player.id);
       if (!existing || existing.wager_locked !== 1) throw new CommandError("FORBIDDEN");
       if (existing.after_submitted === 1) throw new CommandError("ALREADY_SUBMITTED");
+      let score;
+      try {
+        const inputs = scoreInputsFromPair({
+          targetT: existing.target_glass_t,
+          seamT: existing.before_seam_t,
+          barT: existing.before_bar_t,
+          letterT: existing.letter_t,
+        }, geometry, round.scoring_variant);
+        score = { ...inputs, scoreQ: computeSplitScore(inputs).scoreQ };
+      } catch (err) {
+        if (err instanceof ScoringError) throw new CommandError(err.reasonCode);
+        throw err;
+      }
       const now = this.deps.now();
       const updated = run(
         this.deps.sqlite,
@@ -464,6 +499,26 @@ export class RoundEngine {
       roomId = room.id;
     });
     return roomId;
+  }
+
+  setTarget(code: string, tokenHash: string, commandId: string, roundId: string, glassT: number): Mutation {
+    const key = actionKey("rounds.target", [roundId], { glassT });
+    return this.mutate(code, tokenHash, commandId, key, ({ room, player }) => {
+      const round = this.currentRound(room, roundId);
+      if (round.status !== "BEFORE_SNAP") throw new CommandError("WRONG_PHASE");
+      const existing = this.attempt(round.id, player.id);
+      if (!existing || existing.before_verified !== 1) throw new CommandError("FORBIDDEN");
+      if (existing.wager_locked === 1) throw new CommandError("CONFLICT");
+      if (!(glassT >= 0 && glassT <= 1)) throw new CommandError("MALFORMED");
+      const updated = run(
+        this.deps.sqlite,
+        "UPDATE attempts SET target_glass_t = ? WHERE id = ? AND wager_locked = 0 AND before_verified = 1",
+        glassT,
+        existing.id,
+      );
+      if (updated.changes !== 1) throw new CommandError("CONFLICT");
+      return bumpVersion(this.deps.sqlite, room.id, room.version);
+    });
   }
 
   lockWager(code: string, tokenHash: string, commandId: string, roundId: string): Mutation {
@@ -744,6 +799,7 @@ export class RoundEngine {
       run(
         this.deps.sqlite,
         `UPDATE attempts SET
+          target_glass_t = NULL, before_seam_t = NULL, before_bar_t = NULL, letter_t = NULL,
           target_y = NULL, g_height = NULL, detected_y = NULL, nudge_min_y = NULL, nudge_max_y = NULL,
           approved_y = NULL, proposed_y = NULL, proposal_expires_at = NULL, proposal_host_id = NULL,
           dispute_status = 'none'
@@ -771,6 +827,10 @@ export class RoundEngine {
       this.requireVersion(room, expectedVersion);
       const round = this.currentRound(room, roundId);
       if (round.status !== "BEFORE_SNAP") throw new CommandError("WRONG_PHASE");
+      run(this.deps.sqlite,
+        "UPDATE attempts SET target_glass_t = NULL, before_seam_t = NULL, before_bar_t = NULL, letter_t = NULL WHERE round_id = ?",
+        round.id,
+      );
       run(
         this.deps.sqlite,
         "UPDATE side_bets SET status = 'canceled' WHERE round_id = ? AND status IN ('proposed', 'accepted')",

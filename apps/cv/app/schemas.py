@@ -25,6 +25,8 @@ RETAKE_CODES = (
     "PINT_NOT_FULL",
     "LOW_CONFIDENCE",
     "LINE_UNCERTAIN",
+    "BAD_ANGLE",
+    "LINE_UNCHANGED",
 )
 FAILURE_CODES = ("INVALID_IMAGE", "INVALID_VARIANT", "CV_UNAVAILABLE")
 RetakeCode = Literal[
@@ -36,6 +38,8 @@ RetakeCode = Literal[
     "PINT_NOT_FULL",
     "LOW_CONFIDENCE",
     "LINE_UNCERTAIN",
+    "BAD_ANGLE",
+    "LINE_UNCHANGED",
 ]
 FailureCode = Literal["INVALID_IMAGE", "INVALID_VARIANT", "CV_UNAVAILABLE"]
 
@@ -123,6 +127,12 @@ class BeforeOk(BaseModel):
     isGuinness00: bool
     confidence: float
     modelVersion: str
+    glassTop: float | None = None
+    glassBottom: float | None = None
+    suggestedY: float | None = None
+    snapped: bool | None = None
+    seamT: float | None = None
+    letterT: float | None = None
 
     @field_validator("isGuinness00", mode="before")
     @classmethod
@@ -140,10 +150,26 @@ class BeforeOk(BaseModel):
         return _version(value)
 
 
+class PhotoGeometry(BaseModel):
+    """A valid seam needs no invented G, harp or wordmark boxes."""
+
+    model_config = ConfigDict(extra="forbid")
+    glassBox: NormBox
+    detectedY: float
+    barY: float | None
+
+    @model_validator(mode="after")
+    def _inside(self) -> PhotoGeometry:
+        for y in (self.detectedY, self.barY):
+            if y is not None and not self.glassBox.y1 <= y <= self.glassBox.y2:
+                raise ValueError("line outside glass")
+        return self
+
+
 class AfterOk(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ok: Literal[True]
-    geometry: CvGeometry
+    geometry: CvGeometry | PhotoGeometry
     confidence: float
     modelVersion: str
 

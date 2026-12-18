@@ -38,9 +38,11 @@ from app.detector_base import (
     Detection,
     DetectorBackend,
 )
+from app.detector_heuristic import HeuristicDetector, painted_glass
+from app.detector_photo import ContrastPint, read_contrast_pint
 from app.errors import CvError
 from app.image_io import laplacian_variance, mean_luma
-from app.schemas import AfterOk, BeforeOk, CvGeometry, NormBox
+from app.schemas import AfterOk, BeforeOk, CvGeometry, NormBox, PhotoGeometry
 
 _EDGE_PX = 1.0
 
@@ -303,6 +305,22 @@ def _badge(dets: list[Detection], glass: Box) -> bool:
     )
 
 
+def _photo(rgb: np.ndarray, detector: DetectorBackend) -> ContrastPint | None:
+    if not isinstance(detector, HeuristicDetector) or painted_glass(rgb):
+        return None
+    try:
+        pint = read_contrast_pint(rgb)
+    except CvError as exc:
+        if laplacian_variance(rgb) < MIN_LAPLACIAN:
+            raise CvError(422, "TOO_BLURRY") from exc
+        raise
+    box = Box(pint.x1, pint.rim, pint.x2, pint.beer_bottom)
+    if box.y2 - box.y1 < MIN_GLASS_HEIGHT_FRACTION * rgb.shape[0]:
+        raise CvError(422, "LOW_CONFIDENCE")
+    _quality(rgb, box)
+    return pint
+
+
 def run_verify_before(
     rgb: np.ndarray,
     detector: DetectorBackend,
@@ -311,6 +329,27 @@ def run_verify_before(
 ) -> BeforeOk:
     if mean_luma(rgb) < MIN_LUMA:
         raise CvError(422, "TOO_DARK")
+    pint = _photo(rgb, detector)
+    if pint:
+        height = rgb.shape[0]
+        span = pint.beer_bottom - pint.rim
+        seam_t = (pint.seam - pint.rim) / span
+        if seam_t > FULL_HEAD_MAX or (pint.mark and pint.mark.top <= pint.seam):
+            raise CvError(422, "PINT_NOT_FULL")
+        if seam_t < FULL_HEAD_MIN:
+            raise CvError(422, "FULLNESS_UNCERTAIN")
+        # A starting handle for manual placement is not a detected crossbar.
+        suggested = pint.rim + 0.46 * span
+        snapped = pint.mark is not None and variant == "g_crossbar"
+        if pint.mark and variant != "bottom_of_harp":
+            suggested = pint.mark.bar if snapped else pint.mark.top
+        return BeforeOk(
+            ok=True, verified=True, isGuinness00=False, confidence=0.9,
+            modelVersion=model_version, glassTop=pint.rim / height,
+            glassBottom=pint.beer_bottom / height, suggestedY=suggested / height,
+            seamT=seam_t, snapped=snapped,
+            letterT=pint.mark.height / span if pint.mark else None,
+        )
     dets = list(detector.detect_landmarks(rgb))
     selected = _select(rgb, dets, variant, before=True)
     confidences = [
@@ -321,12 +360,27 @@ def run_verify_before(
         selected["target"].confidence,
         selected["rim"].confidence,
     ]
+    height, width = rgb.shape[:2]
+    glass = selected["glass"].box
+    target = selected["target"].box
+    span = glass.y2 - glass.y1
+    placed: dict[str, float | bool] = {}
+    if not painted_glass(rgb):
+        placed = {
+            "glassTop": glass.y1 / height,
+            "glassBottom": glass.y2 / height,
+            "suggestedY": (target.y2 if variant == "bottom_of_harp" else target.y1) / height,
+            "snapped": variant == "g_crossbar",
+            "letterT": (selected["g"].box.y2 - selected["g"].box.y1) / span,
+        }
     return BeforeOk(
         ok=True,
         verified=True,
         isGuinness00=_badge(dets, selected["glass"].box),
         confidence=min(confidences),
         modelVersion=model_version,
+        seamT=(selected["beer"].box.y1 - glass.y1) / span,
+        **placed,
     )
 
 
@@ -339,15 +393,29 @@ def run_score_after(
     height, width = rgb.shape[:2]
     if mean_luma(rgb) < MIN_LUMA:
         raise CvError(422, "TOO_DARK")
+    pint = _photo(rgb, detector)
+    if pint:
+        glass = NormBox(
+            x1=pint.x1 / width, x2=pint.x2 / width,
+            y1=pint.rim / height, y2=pint.beer_bottom / height, confidence=0.9,
+        )
+        return AfterOk(
+            ok=True, confidence=0.9, modelVersion=model_version,
+            geometry=PhotoGeometry(
+                glassBox=glass, detectedY=pint.seam / height,
+                barY=pint.mark.bar / height if pint.mark else None,
+            ),
+        )
     dets = list(detector.detect_landmarks(rgb))
     selected = _select(rgb, dets, variant, before=False)
     g_height = selected["g"].box.y2 - selected["g"].box.y1
     seam = selected["beer"].box.y1
     crop = _crop(selected["glass"].box, selected["target"].box, seam, g_height, width, height)
     x1, y1, x2, y2 = crop
-    crop_rgb = rgb[y1:y2, x1:x2]
-    line = _line(list(detector.detect_line(crop_rgb)), crop, selected["target"].box, seam, g_height)
+    hits = list(detector.detect_line(rgb[y1:y2, x1:x2]))
+    line = _line(hits, crop, selected["target"].box, seam, g_height)
     detected_y = line.box.y1 / height
+    line_confidence = line.confidence
     geometry = _geometry(selected, dets, detected_y, width, height)
     confidences = [
         selected["glass"].confidence,
@@ -355,7 +423,7 @@ def run_score_after(
         selected["foam"].confidence,
         selected["g"].confidence,
         selected["target"].confidence,
-        line.confidence,
+        line_confidence,
     ]
     return AfterOk(
         ok=True,

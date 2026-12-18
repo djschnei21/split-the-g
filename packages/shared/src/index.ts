@@ -17,6 +17,7 @@ export {
   DEFAULT_POT_UNIT_LABEL,
   DEFAULT_POT_UNIT_TYPE,
   DEFAULT_SCORING_VARIANT,
+  GLASS_LETTER_FRACTION,
   DEFAULT_SIMULTANEOUS_REVEAL,
   DISPUTE_STATUSES,
   DRINKS_LABEL,
@@ -111,6 +112,7 @@ export {
   createRoomBodySchema,
   cvFailureSchema,
   cvGeometrySchema,
+  glassPlacementSchema,
   cvHealthSchema,
   cvRetakeSchema,
   detectorHitSchema,
@@ -135,6 +137,7 @@ export {
   roomSuccessSchema,
   scoreInputsSchema,
   sessionTokenSchema,
+  setTargetBodySchema,
   settleBodySchema,
   settingsPatchSchema,
   sideBetBodySchema,
@@ -169,9 +172,11 @@ export {
   nudgeLimits,
   rawScoreForDistance,
   scoreInputsFromGeometry,
+  scoreInputsFromGlassTarget,
+  scoreInputsFromPair,
   scoreQFromDistance,
 } from "./scoring.js";
-export type { SplitScore } from "./scoring.js";
+export type { GlassReference, SplitScore } from "./scoring.js";
 export {
   RoomLedgerAdapter,
   SettlementError,

@@ -1,4 +1,5 @@
 import {
+  glassPlacementSchema,
   roomPreviewSchema,
   roomSnapshotSchema,
   sideBetBodySchema,
@@ -6,6 +7,8 @@ import {
   type RoomPreview,
   type RoomSnapshot,
 } from "@split-the-g/shared";
+
+export type GlassPlacement = ReturnType<typeof glassPlacementSchema.parse>;
 
 export type SideBetBody = ReturnType<typeof sideBetBodySchema.parse>;
 
@@ -24,7 +27,7 @@ export class ApiError extends Error {
 }
 
 export type SnapOutcome =
-  | { ok: true; room: RoomSnapshot }
+  | { ok: true; room: RoomSnapshot; placement: GlassPlacement | null }
   | { ok: false; ambiguous: true }
   | { ok: false; ambiguous: false; error: ApiError };
 
@@ -88,8 +91,13 @@ export function createApiClient(options: ApiClientOptions = {}) {
         return { ok: false, ambiguous: true };
       }
       try {
-        const room = await readRoom(response);
-        return { ok: true, room };
+        const body = await readJson(response);
+        if (!response.ok) throw errorFrom(response.status, body);
+        const room = body && typeof body === "object" && "room" in body ? roomSnapshotSchema.safeParse(body.room) : null;
+        if (!room?.success) throw new ApiError(response.status, "BAD_RESPONSE", false, "The room update was unreadable.");
+        const raw = body && typeof body === "object" && "placement" in body ? body.placement : undefined;
+        const placement = glassPlacementSchema.safeParse(raw);
+        return { ok: true, room: room.data, placement: placement.success ? placement.data : null };
       } catch (error) {
         if (error instanceof ApiError) return { ok: false, ambiguous: false, error };
         return { ok: false, ambiguous: true };
@@ -162,6 +170,9 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
     beforeSnap(code: string, roundId: string, token: string, key: string, bytes: Uint8Array, signal?: AbortSignal) {
       return snap(`/api/rooms/${encodeURIComponent(code)}/rounds/${encodeURIComponent(roundId)}/before-snap`, token, key, bytes, signal);
+    },
+    setTarget(code: string, roundId: string, token: string, key: string, glassT: number) {
+      return jsonCommand(`/api/rooms/${encodeURIComponent(code)}/rounds/${encodeURIComponent(roundId)}/target`, token, key, { glassT });
     },
     lockWager(code: string, roundId: string, token: string, key: string) {
       return jsonCommand(`/api/rooms/${encodeURIComponent(code)}/rounds/${encodeURIComponent(roundId)}/lock-wager`, token, key, {});

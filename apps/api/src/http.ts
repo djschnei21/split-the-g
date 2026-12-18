@@ -44,7 +44,12 @@ export function guestKey(request: FastifyRequest): string {
   return request.ip;
 }
 
-export function sendMutation(runtime: Runtime, reply: FastifyReply, result: Mutation): FastifyReply {
+export function sendMutation(
+  runtime: Runtime,
+  reply: FastifyReply,
+  result: Mutation,
+  extra?: Record<string, unknown>,
+): FastifyReply {
   if (result.kind === "left") {
     runtime.hub.closePlayer(result.playerId, 4001);
     runtime.changed(result.roomId);
@@ -54,5 +59,5 @@ export function sendMutation(runtime: Runtime, reply: FastifyReply, result: Muta
   if (result.closePlayerId) runtime.hub.closePlayer(result.closePlayerId, 4001);
   const room = buildSnapshot(runtime.sqlite, result.roomId, result.playerId, runtime.now());
   if (!result.replay) runtime.changed(result.roomId);
-  return reply.code(result.status).send({ room });
+  return reply.code(result.status).send(extra ? { room, ...extra } : { room });
 }

@@ -85,7 +85,7 @@ export function DisputeModal({ room, nowMs, frame, busy, onNudge, onVote }: Prop
       {editing && attempt && inputs && line !== null && canAdjust ? (
         <>
           <p className="muted">
-            If the measurement looks off, move the orange line to the foam. The table votes on your change.
+            Gold is your target. Blue is the measured foam edge. Drag to propose a correction for a table vote.
           </p>
           {frame && frame.canvas.width > 0 ? (
             <ProofOverlayCanvas

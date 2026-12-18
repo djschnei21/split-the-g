@@ -85,6 +85,8 @@
     { "name": "retake-PINT_NOT_FULL", "schema": "cvRetake", "value": { "ok": false, "reasonCode": "PINT_NOT_FULL" } },
     { "name": "retake-LOW_CONFIDENCE", "schema": "cvRetake", "value": { "ok": false, "reasonCode": "LOW_CONFIDENCE" } },
     { "name": "retake-LINE_UNCERTAIN", "schema": "cvRetake", "value": { "ok": false, "reasonCode": "LINE_UNCERTAIN" } },
+    { "name": "retake-BAD_ANGLE", "schema": "cvRetake", "value": { "ok": false, "reasonCode": "BAD_ANGLE" } },
+    { "name": "retake-LINE_UNCHANGED", "schema": "cvRetake", "value": { "ok": false, "reasonCode": "LINE_UNCHANGED" } },
     { "name": "failure-INVALID_IMAGE", "schema": "cvFailure", "value": { "ok": false, "reasonCode": "INVALID_IMAGE" } },
     { "name": "failure-INVALID_VARIANT", "schema": "cvFailure", "value": { "ok": false, "reasonCode": "INVALID_VARIANT" } },
     { "name": "failure-CV_UNAVAILABLE", "schema": "cvFailure", "value": { "ok": false, "reasonCode": "CV_UNAVAILABLE" } }

@@ -59,7 +59,7 @@ describe("room engine", () => {
     migrate(first.sqlite);
     migrate(first.sqlite);
     const rows = first.sqlite.prepare("SELECT COUNT(*) AS n FROM schema_migrations").get() as { n: number };
-    expect(rows.n).toBe(1);
+    expect(rows.n).toBe(3);
     first.sqlite.prepare("INSERT INTO rooms (id, code, host_player_id, version, status, pot_unit_type, pot_unit_label, unit_scale, payout_mode, default_ante_minor, scoring_variant, drink_window_sec, simultaneous_reveal, created_at, expires_at) VALUES ('11111111-1111-4111-8111-111111111111', 'ABCD', NULL, 1, 'LOBBY', 'points', 'pts', 1, 'winner_takes_pot', 5, 'g_crossbar', 60, 1, 1, 2)").run();
     first.sqlite.prepare("INSERT INTO players (id, room_id, nickname, avatar_emoji, nickname_key, session_token_hash, is_active, joined_at) VALUES ('22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111', 'A', '🍺', 'a', 'abc', 1, 1)").run();
     first.sqlite.prepare("INSERT INTO command_receipts (player_id, command_id, action_key, committed_version) VALUES ('22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333', 'rooms.create', 1)").run();
@@ -70,6 +70,52 @@ describe("room engine", () => {
     expect(() => loadConfig({ NODE_ENV: "production", CV_BACKEND: "heuristic", PUBLIC_ORIGIN: "http://localhost" })).toThrow(/INVALID_CONFIG/);
     expect(() => migrate(openDatabase(":memory:").sqlite, pathJoin(dir, "missing"))).toThrow(/MIGRATIONS_MISSING/);
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("keeps the locked reference through retakes and accepts a small drop", async () => {
+    const placement = { glassTop: 0.1, glassBottom: 0.9, suggestedY: 0.42, snapped: true };
+    const before = { ...beforeOk(), ...placement, seamT: 0.2, letterT: 0.08 };
+    const after = (detectedY: number) => ({
+      ok: true, confidence: 0.9, modelVersion: "heuristic-dev",
+      geometry: { glassBox: { x1: 0.2, x2: 0.8, y1: 0.1, y2: 0.9, confidence: 0.9 }, detectedY, barY: 0.42 },
+    });
+    const queue = ["BAD_ANGLE", before, before, "LINE_UNCERTAIN", after(0.26), after(0.268), after(0.42)];
+    const lab = await boot({ fetchImpl: async (input) => {
+      if (String(input).endsWith("/health")) return queuedCv([])(input);
+      const next = queue.shift();
+      return typeof next === "string" ? Response.json({ ok: false, reasonCode: next }, { status: 422 }) : Response.json(next);
+    } });
+    labs.push(lab);
+    const { app } = lab;
+    const { host, room } = await create(app);
+    const code = room.room.code;
+    const guest = await joinRoom(app, code, "Bea");
+    const rounds = `/api/rooms/${code}/rounds`;
+    const started = await call(app, "POST", rounds, { token: host, body: { expectedVersion: guest.room.room.version } });
+    const path = `${rounds}/${started.json().room.round.id}`;
+    const failed = await snap(app, `${path}/before-snap`, host);
+    expect(failed.statusCode).toBe(422);
+    expect(failed.json().error.code).toBe("BAD_ANGLE");
+    expect((await snap(app, `${path}/before-snap`, host)).json().placement).toEqual(placement);
+    await snap(app, `${path}/before-snap`, guest.guest);
+    // Even placing the target directly on the full line can't earn credit for a duplicate.
+    await call(app, "POST", `${path}/target`, { token: host, body: { glassT: 0.2 } });
+    await call(app, "POST", `${path}/lock-wager`, { token: host, body: {} });
+    const lock = await call(app, "POST", `${path}/lock-wager`, { token: guest.guest, body: {} });
+    await call(app, "POST", `${path}/start-drink`, { token: host, body: { expectedVersion: lock.json().room.version } });
+    for (const code of ["LINE_UNCERTAIN", "LINE_UNCHANGED"]) {
+      const retry = await snap(app, `${path}/after-snap`, host);
+      expect(retry.statusCode).toBe(422);
+      expect(retry.json().error.code).toBe(code);
+      expect(lab.sqlite.prepare("SELECT wager_locked, target_glass_t, score_q, after_submitted FROM attempts WHERE player_id = ?")
+        .get(room.room.viewerId)).toEqual({ wager_locked: 1, target_glass_t: 0.2, score_q: null, after_submitted: 0 });
+    }
+    expect((await snap(app, `${path}/after-snap`, host)).statusCode).toBe(200);
+    const review = (await snap(app, `${path}/after-snap`, guest.guest)).json().room;
+    expect(review.status).toBe("REVIEW");
+    expect(review.round.attempts.map((a: { scoreQ: number }) => a.scoreQ).sort((a: number, b: number) => a - b))
+      .toEqual([9268, 10000]);
+    assertNoLeak(review);
   });
 
   it("creates, joins, and hides scores through reveal", async () => {

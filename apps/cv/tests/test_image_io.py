@@ -1,8 +1,9 @@
 import asyncio
+from io import BytesIO
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageCms
 
 from app.config import MAX_IMAGE_BYTES
 from app.errors import CvError
@@ -132,6 +133,7 @@ def test_rejects_non_jpeg_metadata_and_padding(monkeypatch: pytest.MonkeyPatch) 
         assert bad.value.status_code == 400
 
     huge = _sof(1281, 1280)
+
     def boom(*_args, **_kwargs):
         raise AssertionError("pixels were decoded")
 
@@ -139,6 +141,34 @@ def test_rejects_non_jpeg_metadata_and_padding(monkeypatch: pytest.MonkeyPatch) 
     with pytest.raises(CvError) as oversized:
         decode_rgb(huge)
     assert oversized.value.status_code == 400
+
+
+def test_camera_icc_profile_decodes() -> None:
+    rgb = render_pint()
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    buffer = BytesIO()
+    Image.fromarray(rgb, mode="RGB").save(
+        buffer,
+        format="JPEG",
+        quality=95,
+        subsampling=0,
+        icc_profile=profile,
+    )
+    camera = buffer.getvalue()
+    assert b"ICC_PROFILE\x00" in camera
+    decoded = decode_rgb(camera)
+    assert decoded.shape == rgb.shape
+    assert decoded.dtype == np.uint8
+
+    other = camera[:2] + b"\xff\xe2\x00\x0aNotICC!!!" + camera[2:]
+    with pytest.raises(CvError) as foreign:
+        decode_rgb(other)
+    assert foreign.value.status_code == 400
+
+    adobe = camera[:2] + b"\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00" + camera[2:]
+    with pytest.raises(CvError) as app14:
+        decode_rgb(adobe)
+    assert app14.value.status_code == 400
 
 
 def test_progressive_and_encoding_are_rejected() -> None:

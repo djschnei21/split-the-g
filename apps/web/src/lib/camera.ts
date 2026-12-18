@@ -304,9 +304,24 @@ export function releaseCanvas(canvas: HTMLCanvasElement | null): void {
   canvas.height = 0;
 }
 
+export async function captureFrameFromBitmap(source: ImageBitmap, options: { retain: boolean }): Promise<CaptureFrame> {
+  return captureDrawnFrame(source.width, source.height, (context, width, height) => {
+    context.drawImage(source, 0, 0, width, height);
+  }, options);
+}
+
 export async function captureFrameFromVideo(video: HTMLVideoElement, options: { retain: boolean }): Promise<CaptureFrame> {
-  const sourceW = video.videoWidth;
-  const sourceH = video.videoHeight;
+  return captureDrawnFrame(video.videoWidth, video.videoHeight, (context, width, height) => {
+    context.drawImage(video, 0, 0, width, height);
+  }, options);
+}
+
+async function captureDrawnFrame(
+  sourceW: number,
+  sourceH: number,
+  draw: (context: CanvasRenderingContext2D, width: number, height: number) => void,
+  options: { retain: boolean },
+): Promise<CaptureFrame> {
   if (sourceW <= 0 || sourceH <= 0) {
     throw new CameraError("The camera hasn't produced a frame yet.");
   }
@@ -321,7 +336,7 @@ export async function captureFrameFromVideo(video: HTMLVideoElement, options: { 
     releaseCanvas(canvas);
     throw new CameraError("Couldn't read photo. Please snap again.");
   }
-  context.drawImage(video, 0, 0, width, height);
+  draw(context, width, height);
   try {
     const bytes = encodeJpeg(canvas);
     let retained: HTMLCanvasElement | null = null;

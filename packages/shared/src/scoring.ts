@@ -3,6 +3,7 @@ import {
   CALLOUT_DEAD_ON,
   CALLOUT_HAIR,
   CALLOUT_JUST,
+  GLASS_LETTER_FRACTION,
   NUDGE_RANGE_G,
   SCORE_INNER_EXPONENT,
   SCORE_INNER_WEIGHT,
@@ -11,7 +12,7 @@ import {
   type RetakeCode,
   type ScoringVariant,
 } from "./constants.js";
-import type { CvGeometry, ScoreInputs } from "./schemas.js";
+import type { AfterOk, CvGeometry, ScoreInputs } from "./schemas.js";
 
 export class ScoringError extends Error {
   readonly reasonCode: RetakeCode;
@@ -60,7 +61,7 @@ export function getTargetLineYNorm(geometry: CvGeometry, variant: ScoringVariant
   gHeightOf(geometry);
   if (variant === "g_crossbar") {
     if (!geometry.barBox) throw new ScoringError("missing stroke", "LINE_UNCERTAIN");
-    return (geometry.barBox.y1 + geometry.barBox.y2) / 2;
+    return geometry.barBox.y1;
   }
   if (variant === "bottom_of_harp") {
     if (!geometry.harpBox) throw new ScoringError("missing harp", "HARP_NOT_FOUND");
@@ -91,6 +92,74 @@ export function nudgeLimits(
     throw new ScoringError("nudge bounds exclude the line", "LINE_UNCERTAIN");
   }
   return { nudgeMinY, nudgeMaxY };
+}
+
+/**
+ * Place a mark that was saved on an earlier glass onto the glass in this photo.
+ * `glassT` is how far down that glass the G sits, from the rim to the base.
+ * A shift or a small change of angle is absorbed because both ends are found again.
+ */
+export function scoreInputsFromGlassTarget(
+  glassTop: number,
+  glassBottom: number,
+  detectedY: number,
+  glassT: number,
+  letterT = GLASS_LETTER_FRACTION,
+): ScoreInputs {
+  assertFinite(glassTop, "LINE_UNCERTAIN");
+  assertFinite(glassBottom, "LINE_UNCERTAIN");
+  assertFinite(glassT, "LINE_UNCERTAIN");
+  const span = glassBottom - glassTop;
+  if (!(span > 0) || !(glassT >= 0 && glassT <= 1)) {
+    throw new ScoringError("mark is not on the glass", "LINE_UNCERTAIN");
+  }
+  const gHeight = span * letterT;
+  const targetY = glassTop + glassT * span;
+  const limits = nudgeLimits(glassTop, glassBottom, detectedY, gHeight);
+  return {
+    targetY,
+    gHeight,
+    detectedY,
+    nudgeMinY: limits.nudgeMinY,
+    nudgeMaxY: limits.nudgeMaxY,
+    approvedY: null,
+    proposedY: null,
+  };
+}
+
+export interface GlassReference {
+  targetT: number | null;
+  barT: number | null;
+  seamT: number | null;
+  letterT: number | null;
+}
+
+export function scoreInputsFromPair(
+  before: GlassReference,
+  after: AfterOk["geometry"],
+  variant: ScoringVariant,
+): ScoreInputs {
+  const { y1, y2 } = after.glassBox;
+  const span = y2 - y1;
+  const letterT = before.letterT ?? GLASS_LETTER_FRACTION;
+  // If the same print is still visible, use it to correct small perspective errors.
+  // Translate both saved lines equally so a player's adjustment is never discarded.
+  const barY = "barY" in after ? after.barY : after.barBox?.y1;
+  let correction = 0;
+  if (before.barT !== null && barY != null) {
+    const shift = (barY - y1) / span - before.barT;
+    if (Math.abs(shift) < letterT * 0.75) correction = shift;
+  }
+  // Allow only measurement jitter (~1–2 pixels on a phone-sized glass). A small
+  // real sip can still look full, so don't apply the fullness classifier again.
+  if (before.seamT !== null && (after.detectedY - y1) / span <= before.seamT + correction + 0.003) {
+    throw new ScoringError("no measurable drop in the stout line", "LINE_UNCHANGED");
+  }
+  if (before.targetT === null) {
+    if ("gBox" in after) return scoreInputsFromGeometry(after, variant);
+    throw new ScoringError("missing full pint reference", "LINE_UNCERTAIN");
+  }
+  return scoreInputsFromGlassTarget(y1, y2, after.detectedY, before.targetT + correction, letterT);
 }
 
 export function scoreInputsFromGeometry(geometry: CvGeometry, variant: ScoringVariant): ScoreInputs {

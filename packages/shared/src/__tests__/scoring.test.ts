@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ScoringError, computeSplitScore, formatMissCallout, getTargetLineYNorm, nudgeLimits, rawScoreForDistance, scoreInputsFromGeometry, scoreQFromDistance } from "../scoring.js";
+import { ScoringError, computeSplitScore, formatMissCallout, getTargetLineYNorm, nudgeLimits, rawScoreForDistance, scoreInputsFromGeometry, scoreInputsFromGlassTarget, scoreInputsFromPair, scoreQFromDistance } from "../scoring.js";
 import type { CvGeometry, ScoreInputs } from "../schemas.js";
 
 const TABLE: ReadonlyArray<readonly [number, number]> = [
@@ -57,7 +57,7 @@ describe("split score", () => {
     expect(scoreQFromDistance(2.9)).toBeGreaterThan(0);
   });
 
-  it("uses the printed stroke instead of the G midpoint", () => {
+  it("uses the top edge of the printed stroke, not its center or the G midpoint", () => {
     const geometry: CvGeometry = {
       glassBox: { x1: 0.2, y1: 0.1, x2: 0.8, y2: 0.9, confidence: 0.9 },
       gBox: { x1: 0.4, y1: 0.42, x2: 0.6, y2: 0.52, confidence: 0.9 },
@@ -67,18 +67,52 @@ describe("split score", () => {
       detectedY: 0.485,
     };
     const targetY = getTargetLineYNorm(geometry, "g_crossbar");
-    expect(targetY).toBeCloseTo(0.48, 10);
+    expect(targetY).toBeCloseTo(0.475, 10);
     expect(targetY).not.toBeCloseTo(0.47, 3);
     const inputs = scoreInputsFromGeometry(geometry, "g_crossbar");
     expect(inputs.approvedY).toBeNull();
     expect(inputs.proposedY).toBeNull();
     expect(inputs.nudgeMinY).toBeCloseTo(0.46, 10);
     expect(inputs.nudgeMaxY).toBeCloseTo(0.51, 10);
-    expect(computeSplitScore(inputs)).toMatchObject({ scoreQ: 9745 });
+    expect(computeSplitScore(inputs)).toMatchObject({ scoreQ: scoreQFromDistance(0.1) });
     expect(computeSplitScore(inputs, inputs.nudgeMinY).scoreQ).toBeGreaterThan(0);
     expect(computeSplitScore(inputs, inputs.nudgeMaxY).scoreQ).toBeGreaterThan(0);
     expect(() => computeSplitScore(inputs, inputs.nudgeMinY - 0.01)).toThrow(ScoringError);
     expect(() => computeSplitScore(inputs, inputs.nudgeMaxY + 0.01)).toThrow(ScoringError);
+  });
+
+  it("keeps a saved mark on the glass when the next photo shifts", () => {
+    const settled = scoreInputsFromGlassTarget(0.2, 0.8, 0.5, 0.5);
+    const moved = scoreInputsFromGlassTarget(0.3, 0.9, 0.6, 0.5);
+    expect(computeSplitScore(settled).signedDelta).toBeCloseTo(0, 8);
+    expect(computeSplitScore(moved).signedDelta).toBeCloseTo(0, 8);
+    expect(moved.targetY).not.toBeCloseTo(settled.targetY, 2);
+    const lower = scoreInputsFromGlassTarget(0.3, 0.9, 0.75, 0.5);
+    expect(computeSplitScore(lower).signedDelta).toBeCloseTo(3, 8);
+    expect(computeSplitScore(lower).scoreQ).toBe(0);
+  });
+
+  it("preserves fine adjustments across glass sizes, print movement and hidden print", () => {
+    const before = { targetT: 0.48, barT: 0.46, seamT: 0.25, letterT: 0.07 };
+    for (const y1 of [0.02, 0.1, 0.18]) {
+      for (const span of [0.45, 0.63, 0.79]) {
+        const glassBox = { x1: 0.2, x2: 0.8, y1, y2: y1 + span, confidence: 0.9 };
+        for (const shift of [null, -0.01, 0, 0.015]) {
+          const y = (t: number) => y1 + (t + (shift ?? 0)) * span;
+          const read = (detectedY: number) => scoreInputsFromPair(before, {
+            glassBox, detectedY, barY: shift === null ? null : y(before.barT),
+          }, "g_crossbar");
+          for (const t of [0.249, 0.25, 0.252]) {
+            expect(() => read(y(t))).toThrow(expect.objectContaining({ reasonCode: "LINE_UNCHANGED" }));
+          }
+          expect(read(y(0.255)).detectedY).toBeCloseTo(y(0.255), 10);
+          for (let i = -30; i <= 30; i++) {
+            const exact = read(y(before.targetT + before.letterT * i / 10));
+            expect(computeSplitScore(exact).scoreQ).toBe(scoreQFromDistance(Math.abs(i) / 10));
+          }
+        }
+      }
+    }
   });
 
   it("clamps nudge limits to the glass and ignores a pending proposal", () => {

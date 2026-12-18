@@ -26,7 +26,9 @@ MIN_BADGE_CONFIDENCE = 0.50
 MIN_GLASS_HEIGHT_FRACTION = 0.40
 MIN_G_HEIGHT_PX = 24.0
 FULL_HEAD_MIN = 0.01
-FULL_HEAD_MAX = 0.18
+# A poured Guinness head is often a quarter of the glass. The synthetic low pint is
+# still past this (its head is most of the bowl), so that fixture stays a retake.
+FULL_HEAD_MAX = 0.40
 FULL_RIM_TOLERANCE = 0.04
 FULL_FOAM_SEAM_TOLERANCE = 0.04
 FULL_G_CLEARANCE = 0.35

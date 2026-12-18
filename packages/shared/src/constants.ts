@@ -96,6 +96,8 @@ export const RETAKE_CODES = [
   "PINT_NOT_FULL",
   "LOW_CONFIDENCE",
   "LINE_UNCERTAIN",
+  "BAD_ANGLE",
+  "LINE_UNCHANGED",
 ] as const;
 export type RetakeCode = (typeof RETAKE_CODES)[number];
 
@@ -131,8 +133,10 @@ export const RETAKE_MESSAGES: Record<RetakeCode | "INVALID_IMAGE", string> = {
   HARP_NOT_FOUND: "Show both the gold harp and GUINNESS text in the frame.",
   FULLNESS_UNCERTAIN: "Show the entire rim and base of a fresh, settled pint.",
   PINT_NOT_FULL: "Show the entire rim and base of a fresh, settled pint.",
-  LOW_CONFIDENCE: "Frame one pint, turn the logo toward the camera, and avoid glare.",
-  LINE_UNCERTAIN: "Frame one pint, turn the logo toward the camera, and avoid glare.",
+  LOW_CONFIDENCE: "Can't see the whole glass. Retake with one pint in the outline, rim and base visible.",
+  LINE_UNCERTAIN: "Can't see the foam edge. Let it settle, avoid glare and retake.",
+  BAD_ANGLE: "Too steep or tilted. Hold the phone upright at the height of the G and retake.",
+  LINE_UNCHANGED: "The stout line looks unchanged. Retake the second photo with the foam edge clearly visible. Your wager is still locked.",
   INVALID_IMAGE: "Couldn't read photo. Please snap again.",
 };
 
@@ -174,6 +178,8 @@ export const SCORE_INNER_WEIGHT = 80;
 export const SCORE_INNER_EXPONENT = 1.15;
 export const SCORE_TARGET_ZONE = 0.5;
 export const SCORE_ZERO_DISTANCE = 3;
+/** One letter, as a fraction of the glass. The zero line stays at three of these. */
+export const GLASS_LETTER_FRACTION = 1 / 12;
 export const CALLOUT_DEAD_ON = 0.04;
 export const CALLOUT_HAIR = 0.15;
 export const CALLOUT_JUST = 0.5;

@@ -184,11 +184,34 @@ export const beforeOkSchema = z.strictObject({
   isGuinness00: z.boolean(),
   confidence: unitInterval,
   modelVersion: modelVersionSchema,
+  glassTop: unitInterval.optional(),
+  glassBottom: unitInterval.optional(),
+  suggestedY: unitInterval.optional(),
+  snapped: z.boolean().optional(),
+  seamT: unitInterval.optional(),
+  letterT: z.number().gt(0).max(1).optional(),
 });
+
+export const glassPlacementSchema = z
+  .strictObject({
+    glassTop: unitInterval,
+    glassBottom: unitInterval,
+    suggestedY: unitInterval,
+    snapped: z.boolean(),
+  })
+  .refine((value) => value.glassBottom > value.glassTop, { message: "glass is empty" });
+
+const photoGeometrySchema = z.strictObject({
+  glassBox: normBoxSchema,
+  detectedY: unitInterval,
+  barY: unitInterval.nullable(),
+}).refine(({ glassBox, detectedY, barY }) =>
+  [detectedY, barY].every((y) => y === null || (y >= glassBox.y1 && y <= glassBox.y2)),
+);
 
 export const afterOkSchema = z.strictObject({
   ok: z.literal(true),
-  geometry: cvGeometrySchema,
+  geometry: z.union([cvGeometrySchema, photoGeometrySchema]),
   confidence: unitInterval,
   modelVersion: modelVersionSchema,
 });
@@ -300,6 +323,9 @@ export const startDrinkBodySchema = expectedVersionSchema;
 export const settleBodySchema = expectedVersionSchema;
 export const cancelRoundBodySchema = expectedVersionSchema;
 export const lockWagerBodySchema = z.strictObject({});
+export const setTargetBodySchema = z.strictObject({
+  glassT: unitInterval,
+});
 
 export const sideBetBodySchema = z
   .strictObject({

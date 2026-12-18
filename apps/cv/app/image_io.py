@@ -113,8 +113,16 @@ def _skip_entropy(data: bytes, index: int) -> int:
     raise CvError(400, "INVALID_IMAGE")
 
 
+_ICC_MAGIC = b"ICC_PROFILE\x00"
+
+
+def _camera_icc(payload: bytes) -> bool:
+    """Phone cameras store a color profile in APP2. That is not location metadata."""
+    return len(payload) >= len(_ICC_MAGIC) + 2 and payload.startswith(_ICC_MAGIC)
+
+
 def inspect_jpeg(data: bytes) -> tuple[int, int]:
-    """Header check before pixel decode. Rejects metadata, extra frames, and padding."""
+    """Header check before pixel decode. Rejects location metadata, extra frames, and padding."""
     if _is_other_image(data):
         raise CvError(415, "INVALID_IMAGE")
     if len(data) < 4 or data[:2] != b"\xff\xd8":
@@ -154,6 +162,9 @@ def inspect_jpeg(data: bytes) -> tuple[int, int]:
             index += segment_length
             index = _skip_entropy(data, index)
             continue
+        if marker == 0xE2 and _camera_icc(payload):
+            index += segment_length
+            continue
         if marker in (0xFE, 0xE1) or 0xE2 <= marker <= 0xEF:
             raise CvError(400, "INVALID_IMAGE")
         if marker == 0xE0:
@@ -189,7 +200,7 @@ def decode_rgb(data: bytes) -> np.ndarray:
             if image.size != (width, height):
                 raise CvError(400, "INVALID_IMAGE")
             info = {str(key).lower(): value for key, value in image.info.items()}
-            if any(key in info for key in ("exif", "xmp", "comment", "icc_profile")):
+            if any(key in info for key in ("exif", "xmp", "comment")):
                 raise CvError(400, "INVALID_IMAGE")
             rgb = image.convert("RGB")
             array = np.asarray(rgb, dtype=np.uint8)

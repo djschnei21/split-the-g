@@ -1,7 +1,23 @@
+import { MAX_IMAGE_BYTES } from "@split-the-g/shared";
 import { Camera, Flashlight, ShieldCheck, Smartphone, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { containRect, type Box } from "../lib/nudge-geometry";
-import { beginCamera, type CameraPhase, type CameraSession, type CaptureFrame } from "../lib/camera";
+import {
+  beginCamera,
+  CameraError,
+  captureFrameFromBitmap,
+  type CameraPhase,
+  type CameraSession,
+  type CaptureFrame,
+} from "../lib/camera";
 import { cameraEnvironmentIssue, inAppBrowserHint } from "../lib/browser-env";
 import {
   classifyTilt,
@@ -13,13 +29,22 @@ import {
 
 type Props = {
   title: string;
-  retain: boolean;
+  after: boolean;
+  retake?: boolean;
   busy: boolean;
   onShot: (shot: CaptureFrame) => Promise<void>;
 };
 
-export function CameraCapture({ title, retain, busy, onShot }: Props) {
+/** A held shutter opens the tester file picker. A shorter press stays the live shutter. */
+export const SHUTTER_HOLD_MS = 600;
+
+/** A generic bowl, larger than the pint, the way a face outline is larger than a face. */
+const BOWL =
+  "M26 24C18 62 10 100 22 146C30 174 42 186 60 188C78 186 90 174 98 146C110 100 102 62 94 24C86 14 34 14 26 24Z";
+
+export function CameraCapture({ title, after, retake, busy, onShot }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const maskId = `pint-cut-${useId().replace(/:/g, "")}`;
   const boxRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<CameraSession | null>(null);
   const tiltStop = useRef<(() => void) | null>(null);
@@ -30,8 +55,12 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
   const [torchNote, setTorchNote] = useState<string | null>(null);
   const [tilt, setTilt] = useState<TiltView | null>(null);
   const [guide, setGuide] = useState<Box | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const holdStarted = useRef<number | null>(null);
+  const suppressClick = useRef(false);
   const browserHint = inAppBrowserHint(navigator.userAgent);
   const showVideo = phase?.phase === "live" || phase?.phase === "resume" || phase?.phase === "stalled";
+  const showShutter = phase?.phase === "live" || phase?.phase === "stalled";
 
   useEffect(() => {
     return () => {
@@ -79,10 +108,84 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
     if (!session || busy || checking) return;
     setChecking(true);
     try {
-      const shot = await session.capture({ retain });
+      const shot = await session.capture({ retain: true });
       close();
       window.scrollTo(0, 0);
       await onShot(shot);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Couldn't read photo. Please snap again.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function armHold() {
+    if (import.meta.env.PROD || busy || checking) return;
+    holdStarted.current = performance.now();
+  }
+
+  function finishHold() {
+    const started = holdStarted.current;
+    holdStarted.current = null;
+    if (import.meta.env.PROD || started === null || busy || checking) return;
+    if (performance.now() - started < SHUTTER_HOLD_MS) return;
+    suppressClick.current = true;
+    fileRef.current?.click();
+  }
+
+  function onShutterPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
+    armHold();
+  }
+
+  function onShutterPointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
+    finishHold();
+  }
+
+  function onShutterKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.repeat || (event.key !== " " && event.key !== "Enter")) return;
+    armHold();
+  }
+
+  function onShutterKeyUp(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key !== " " && event.key !== "Enter") return;
+    finishHold();
+  }
+
+  function onShutterClick() {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    void snap();
+  }
+
+  async function onPickedFile(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0] ?? null;
+    input.value = "";
+    if (import.meta.env.PROD || !file || busy || checking) return;
+    setChecking(true);
+    setError(null);
+    try {
+      if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
+        throw new CameraError("Couldn't read photo. Please snap again.");
+      }
+      let bitmap: ImageBitmap;
+      try {
+        bitmap = await createImageBitmap(file);
+      } catch {
+        throw new CameraError("Couldn't read photo. Please snap again.");
+      }
+      try {
+        const shot = await captureFrameFromBitmap(bitmap, { retain: true });
+        close();
+        window.scrollTo(0, 0);
+        await onShot(shot);
+      } finally {
+        bitmap.close();
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Couldn't read photo. Please snap again.");
     } finally {
@@ -138,7 +241,7 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
     <section className={`panel stack camera ${showVideo ? "live" : ""}`} aria-label={title}>
       <div className="row">
         <div>
-          <p className="eyebrow">Photo {retain ? "2" : "1"} of 2</p>
+          <p className="eyebrow">Photo {after ? "2" : "1"} of 2</p>
           <h2>{title}</h2>
         </div>
         {showVideo ? (
@@ -151,8 +254,10 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
       </div>
       <p className="muted">
         {showVideo
-          ? "Keep the phone level. Fit the rim, logo and base in the frame."
-          : `${retain ? "Take your sip, then set the glass down." : "Set a full, settled pint on a flat table."} Face the logo toward you and show the whole glass.`}
+          ? after
+            ? "Fit the glass inside the outline again. A small shift or tilt is fine."
+            : "Fit the whole glass inside the outline."
+          : `${after ? "Set the glass down after your sip." : "Set a full, settled pint on a flat table."} Show the whole glass, with the G facing you if printed.`}
       </p>
       {browserHint ? <p className="notice">{browserHint}</p> : null}
       {cameraEnvironmentIssue() && !phase ? <p className="notice">{cameraEnvironmentIssue()}</p> : null}
@@ -164,7 +269,16 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
             className="guide"
             style={{ left: guide.left + (guide.width - guideWidth) / 2, top: guide.top, width: guideWidth, height: guide.height }}
           >
-            <div className="guide-frame" />
+            <svg viewBox="0 0 120 200" preserveAspectRatio="xMidYMid meet">
+              <defs>
+                <mask id={maskId}>
+                  <rect width="120" height="200" fill="white" />
+                  <path d={BOWL} fill="black" />
+                </mask>
+              </defs>
+              <rect width="120" height="200" fill="rgba(0,0,0,0.45)" mask={`url(#${maskId})`} />
+              <path d={BOWL} fill="none" stroke="#ffc455" strokeWidth="3" />
+            </svg>
           </div>
         ) : null}
       </div>
@@ -187,7 +301,7 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
       ) : null}
       {!showVideo && phase?.phase !== "opening" ? (
         <button type="button" className="btn primary" onClick={open} disabled={busy || checking}>
-          <Camera /> {checking ? "Checking photo…" : phase?.phase === "error" ? "Retry camera" : "Open camera"}
+          <Camera /> {checking ? "Checking photo…" : phase?.phase === "error" ? "Retry camera" : retake ? "Retake photo" : "Open camera"}
         </button>
       ) : null}
       {phase?.phase === "opening" ? (
@@ -200,10 +314,39 @@ export function CameraCapture({ title, retain, busy, onShot }: Props) {
           Tap to resume
         </button>
       ) : null}
-      {phase?.phase === "live" || phase?.phase === "stalled" ? (
-        <button type="button" className="btn primary" onClick={() => void snap()} disabled={busy || checking}>
-          <Camera /> Snap the pint
-        </button>
+      {showShutter ? (
+        <>
+          {import.meta.env.PROD ? null : (
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,.jpg,.jpeg"
+              hidden
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(event) => void onPickedFile(event)}
+            />
+          )}
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy || checking}
+            onPointerDown={onShutterPointerDown}
+            onPointerUp={onShutterPointerUp}
+            onPointerLeave={() => {
+              holdStarted.current = null;
+            }}
+            onPointerCancel={() => {
+              holdStarted.current = null;
+            }}
+            onKeyDown={onShutterKeyDown}
+            onKeyUp={onShutterKeyUp}
+            onContextMenu={(event) => event.preventDefault()}
+            onClick={onShutterClick}
+          >
+            <Camera /> Snap the pint
+          </button>
+        </>
       ) : null}
       {showVideo ? (
         <div className="actions">

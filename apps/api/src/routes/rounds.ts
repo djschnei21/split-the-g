@@ -1,4 +1,4 @@
-import { cancelRoundBodySchema, lockWagerBodySchema, MAX_IMAGE_BYTES, settleBodySchema, startDrinkBodySchema, startRoundBodySchema } from "@split-the-g/shared";
+import { cancelRoundBodySchema, lockWagerBodySchema, MAX_IMAGE_BYTES, setTargetBodySchema, settleBodySchema, startDrinkBodySchema, startRoundBodySchema } from "@split-the-g/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { UPLOAD_READ_TIMEOUT_MS } from "../limits.js";
 import { assertJson, commandId, parseBody, sendMutation, tokenHash } from "../http.js";
@@ -29,6 +29,14 @@ export async function registerRoundRoutes(app: FastifyInstance, runtime: Runtime
     assertJson(request);
     const body = parseBody(startRoundBodySchema, request.body);
     const result = runtime.engine.startRound(codeOnly(request), tokenHash(request, "member"), commandId(request), body.expectedVersion);
+    return sendMutation(runtime, reply, result);
+  });
+
+  app.post("/api/rooms/:code/rounds/:roundId/target", { onRequest: runtime.guards.command }, async (request, reply) => {
+    assertJson(request);
+    const body = parseBody(setTargetBodySchema, request.body);
+    const { code, roundId } = ids(request);
+    const result = runtime.engine.setTarget(code, tokenHash(request, "member"), commandId(request), roundId, body.glassT);
     return sendMutation(runtime, reply, result);
   });
 
@@ -107,8 +115,9 @@ export async function registerRoundRoutes(app: FastifyInstance, runtime: Runtime
         });
         if (!outcome.ok) throw new CommandError(outcome.code, outcome.code === "INVALID_IMAGE" ? 400 : undefined);
         if (outcome.kind !== "before") throw new CommandError("CV_UNAVAILABLE");
-        const result = runtime.engine.completeBefore(code, hash, id, job, outcome.isGuinness00);
-        return sendMutation(runtime, reply, result);
+        const placement = outcome.placement;
+        const result = runtime.engine.completeBefore(code, hash, id, job, outcome.isGuinness00, outcome.reference);
+        return sendMutation(runtime, reply, result, placement ? { placement } : undefined);
       } finally {
         body.fill(0);
         if (job) {
@@ -141,14 +150,7 @@ export async function registerRoundRoutes(app: FastifyInstance, runtime: Runtime
         });
         if (!outcome.ok) throw new CommandError(outcome.code, outcome.code === "INVALID_IMAGE" ? 400 : undefined);
         if (outcome.kind !== "after") throw new CommandError("CV_UNAVAILABLE");
-        const result = runtime.engine.completeAfter(code, hash, id, job, {
-          scoreQ: outcome.scoreQ,
-          targetY: outcome.inputs.targetY,
-          gHeight: outcome.inputs.gHeight,
-          detectedY: outcome.inputs.detectedY,
-          nudgeMinY: outcome.inputs.nudgeMinY,
-          nudgeMaxY: outcome.inputs.nudgeMaxY,
-        });
+        const result = runtime.engine.completeAfter(code, hash, id, job, outcome.geometry);
         return sendMutation(runtime, reply, result);
       } finally {
         body.fill(0);
