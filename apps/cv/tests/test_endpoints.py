@@ -1,5 +1,6 @@
 import asyncio
 import threading
+import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -205,14 +206,54 @@ def test_inference_does_not_overlap_when_the_slot_is_one() -> None:
     )
     jpeg = encode_jpeg(render_pint())
 
-    async def both() -> None:
-        await asyncio.gather(
+    async def both() -> list[object]:
+        return await asyncio.gather(
             handle_image(make_request(app, jpeg, HEADERS), "before"),
             handle_image(make_request(app, jpeg, HEADERS), "before"),
         )
 
-    asyncio.run(both())
+    responses = asyncio.run(both())
+    assert [response.status_code for response in responses] == [200, 200]
     assert state["max"] == 1
+    assert app.state.admission_inflight == 0
+    assert app.state.inference_inflight == 0
+
+
+def test_twelve_snaps_queue_for_two_inference_slots() -> None:
+    state = {"current": 0, "max": 0}
+    lock = threading.Lock()
+
+    class Slow(ScriptedDetector):
+        def detect_landmarks(self, rgb):
+            with lock:
+                state["current"] += 1
+                state["max"] = max(state["max"], state["current"])
+            try:
+                threading.Event().wait(0.03)
+                return super().detect_landmarks(rgb)
+            finally:
+                with lock:
+                    state["current"] -= 1
+
+    app = create_app(
+        ready_settings(),
+        Slow(standard_landmarks()),
+        admission_limit=ADMISSION_LIMIT,
+        inference_limit=INFERENCE_LIMIT,
+    )
+    jpeg = encode_jpeg(render_pint())
+
+    async def burst() -> tuple[list[object], float]:
+        started = time.perf_counter()
+        responses = await asyncio.gather(
+            *[handle_image(make_request(app, jpeg, HEADERS), "before") for _ in range(12)]
+        )
+        return list(responses), (time.perf_counter() - started) * 1000
+
+    responses, elapsed_ms = asyncio.run(burst())
+    assert [response.status_code for response in responses] == [200] * 12
+    assert state["max"] == INFERENCE_LIMIT
+    assert elapsed_ms < 8000
     assert app.state.admission_inflight == 0
     assert app.state.inference_inflight == 0
 
