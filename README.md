@@ -50,4 +50,6 @@ docker build --platform linux/amd64 -f apps/api/Dockerfile -t ghcr.io/djschnei21
 docker build --platform linux/amd64 -f apps/cv/Dockerfile -t ghcr.io/djschnei21/split-the-g-cv:<git-sha> .
 ```
 
-`docker-compose.yml` runs both services with a read-only root filesystem. `cv` is attached only to an internal bridge and publishes no host ports. Pin `API_IMAGE_TAG` and `CV_IMAGE_TAG` to a git SHA; do not use `:latest`. Production still requires `CV_BACKEND=onnx` and the model files under `MODELS_DIR`.
+`docker-compose.yml` runs both services with a read-only root filesystem. `cv` is attached only to an internal bridge and publishes no host ports. Pin `API_IMAGE_TAG` and `CV_IMAGE_TAG` to a git SHA; do not use `:latest`. Production still requires `CV_BACKEND=onnx` and the model files under `MODELS_DIR`. `CV_ALLOW_HEURISTIC_STAGING` is passed through only when the operator sets it in the host env file; Compose does not default `CV_BACKEND` to `heuristic`.
+
+On merges to `main`, GitHub Actions builds both `linux/amd64` images and pushes `ghcr.io/djschnei21/split-the-g-api:<git-sha>` and `ghcr.io/djschnei21/split-the-g-cv:<git-sha>`. It never publishes `:latest`.

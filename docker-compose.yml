@@ -1,5 +1,7 @@
 # External VPS layout: linux/amd64 only. Pin immutable GHCR SHA tags; never :latest.
-# Production refuses CV_BACKEND=heuristic. ONNX weights are mounted read-only at /models.
+# Production refuses CV_BACKEND=heuristic unless the operator sets
+# CV_ALLOW_HEURISTIC_STAGING in the host env file. Leave that flag unset for a release.
+# Compose never defaults CV_BACKEND to heuristic. ONNX weights mount read-only at /models.
 
 name: split-the-g
 
@@ -32,15 +34,17 @@ services:
     ports:
       - "${API_PUBLISH_PORT:-443}:8080"
     environment:
-      NODE_ENV: ${NODE_ENV:-production}
-      PORT: "8080"
-      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN to https://your-domain}
-      TLS_CERT_PATH: ${TLS_CERT_PATH:-/certs/fullchain.pem}
-      TLS_KEY_PATH: ${TLS_KEY_PATH:-/certs/privkey.pem}
-      DB_PATH: /data/rooms.sqlite
-      WEB_DIST: /app/web-dist
-      CV_SERVICE_URL: http://cv:8001
-      CV_BACKEND: ${CV_BACKEND:-onnx}
+      - NODE_ENV=${NODE_ENV:-production}
+      - PORT=8080
+      - PUBLIC_ORIGIN=${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN to https://your-domain}
+      - TLS_CERT_PATH=${TLS_CERT_PATH:-/certs/fullchain.pem}
+      - TLS_KEY_PATH=${TLS_KEY_PATH:-/certs/privkey.pem}
+      - DB_PATH=/data/rooms.sqlite
+      - WEB_DIST=/app/web-dist
+      - CV_SERVICE_URL=http://cv:8001
+      - CV_BACKEND=${CV_BACKEND:-onnx}
+      # Bare name: omitted from the container unless the operator sets it.
+      - CV_ALLOW_HEURISTIC_STAGING
     volumes:
       # Let's Encrypt live files are symlinks into archive/. Mount the whole tree, or copy
       # dereferenced PEMs into CERTS_DIR and point TLS_CERT_PATH / TLS_KEY_PATH at them.
@@ -73,16 +77,18 @@ services:
     memswap_limit: 2560m
     logging: *default-logging
     environment:
-      NODE_ENV: ${NODE_ENV:-production}
-      CV_BACKEND: ${CV_BACKEND:-onnx}
-      MODEL_DIR: /models
-      PYTHONDONTWRITEBYTECODE: "1"
-      TMPDIR: /nonexistent
-      OMP_NUM_THREADS: "1"
-      OPENBLAS_NUM_THREADS: "1"
-      MKL_NUM_THREADS: "1"
-      NUMEXPR_NUM_THREADS: "1"
-      ORT_NUM_THREADS: "1"
+      - NODE_ENV=${NODE_ENV:-production}
+      - CV_BACKEND=${CV_BACKEND:-onnx}
+      # Bare name: omitted from the container unless the operator sets it.
+      - CV_ALLOW_HEURISTIC_STAGING
+      - MODEL_DIR=/models
+      - PYTHONDONTWRITEBYTECODE=1
+      - TMPDIR=/nonexistent
+      - OMP_NUM_THREADS=1
+      - OPENBLAS_NUM_THREADS=1
+      - MKL_NUM_THREADS=1
+      - NUMEXPR_NUM_THREADS=1
+      - ORT_NUM_THREADS=1
     volumes:
       - ${MODELS_DIR:-/opt/split-the-g/models}:/models:ro
     networks:
