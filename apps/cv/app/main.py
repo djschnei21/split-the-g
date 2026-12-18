@@ -60,20 +60,17 @@ def _route_template(path: str) -> str:
     return path if path in _KNOWN else "other"
 
 
-async def _admit(app: FastAPI, kind: str) -> bool:
-    limit = app.state.admission_limit if kind == "admission" else app.state.inference_limit
-    attr = "admission_inflight" if kind == "admission" else "inference_inflight"
+async def _admit(app: FastAPI) -> bool:
     async with app.state.lock:
-        if getattr(app.state, attr) >= limit:
+        if app.state.admission_inflight >= app.state.admission_limit:
             return False
-        setattr(app.state, attr, getattr(app.state, attr) + 1)
+        app.state.admission_inflight += 1
         return True
 
 
-async def _release(app: FastAPI, kind: str) -> None:
-    attr = "admission_inflight" if kind == "admission" else "inference_inflight"
+async def _release(app: FastAPI) -> None:
     async with app.state.lock:
-        setattr(app.state, attr, getattr(app.state, attr) - 1)
+        app.state.admission_inflight -= 1
 
 
 async def _uncancel_current() -> int:
@@ -94,9 +91,11 @@ def _recancel(count: int) -> None:
 
 
 async def _run_infer(app: FastAPI, rgb: object, phase: str, variant: str) -> BeforeOk | AfterOk:
-    if not await _admit(app, "inference"):
-        raise CvError(503, "CV_UNAVAILABLE")
+    # Admitted snaps wait for a free slot. The inference cap stays at INFERENCE_LIMIT.
+    await app.state.inference_slots.acquire()
     try:
+        async with app.state.lock:
+            app.state.inference_inflight += 1
         settings: Settings = app.state.settings
         detector = app.state.detector
         if not settings.ready or detector is None:
@@ -109,7 +108,9 @@ async def _run_infer(app: FastAPI, rgb: object, phase: str, variant: str) -> Bef
 
         return await asyncio.to_thread(work)
     finally:
-        await _release(app, "inference")
+        async with app.state.lock:
+            app.state.inference_inflight -= 1
+        app.state.inference_slots.release()
 
 
 async def handle_image(request: Request, phase: str) -> JSONResponse:
@@ -138,7 +139,7 @@ async def _handle_image(request: Request, phase: str, route: str, started: float
     admitted = False
     task: asyncio.Task[BeforeOk | AfterOk] | None = None
     try:
-        if not await _admit(request.app, "admission"):
+        if not await _admit(request.app):
             raise CvError(503, "CV_UNAVAILABLE")
         admitted = True
         body = await read_bounded(request)
@@ -164,7 +165,7 @@ async def _handle_image(request: Request, phase: str, route: str, started: float
             if task is not None and not task.done():
                 await task
             if admitted:
-                await _release(request.app, "admission")
+                await _release(request.app)
         finally:
             _recancel(pending)
 
@@ -206,6 +207,7 @@ def create_app(
     app.state.inference_limit = inference_limit
     app.state.admission_inflight = 0
     app.state.inference_inflight = 0
+    app.state.inference_slots = asyncio.Semaphore(inference_limit)
     app.state.lock = asyncio.Lock()
 
     @app.get(ROUTE_HEALTH)

@@ -39,4 +39,4 @@ source .env
 set +a
 ```
 
-Local defaults are HTTP and `CV_BACKEND=heuristic`. A release must set `NODE_ENV=production`, an `https://` `PUBLIC_ORIGIN`, `TLS_CERT_PATH`, `TLS_KEY_PATH`, and `CV_BACKEND=onnx`.
+Local defaults are HTTP and `CV_BACKEND=heuristic`. A release must set `NODE_ENV=production`, an `https://` `PUBLIC_ORIGIN`, `TLS_CERT_PATH`, `TLS_KEY_PATH`, and `CV_BACKEND=onnx`. Production still refuses `CV_BACKEND=heuristic` unless the temporary staging flag `CV_ALLOW_HEURISTIC_STAGING` is `1` or `true`. That flag is only for a friends-only pub test on the photo reader before trained ONNX weights exist. Leave it unset for a release. When weights are ready, copy `stage1_pint.onnx`, `stage2_split_line.onnx`, and `manifest.json` into `MODEL_DIR` (on the VPS host: `/opt/split-the-g/models`).

@@ -1,4 +1,4 @@
-"""Runtime settings. Heuristic is the synthetic demo; production must use ONNX."""
+"""Runtime settings. Heuristic is the photo reader; production must use ONNX."""
 
 from __future__ import annotations
 
@@ -38,6 +38,14 @@ CROP_Y_G = 1.0
 
 VARIANTS = ("g_crossbar", "bottom_of_harp", "top_of_guinness")
 BackendName = Literal["heuristic", "onnx"]
+# Temporary friends-only staging. Only "1" or "true" (any case) opts in.
+STAGING_FLAG = "CV_ALLOW_HEURISTIC_STAGING"
+
+
+def explicit_opt_in(raw: str | None) -> bool:
+    if raw is None:
+        return False
+    return raw.strip().lower() in {"1", "true"}
 
 
 @dataclass(frozen=True)
@@ -47,6 +55,7 @@ class Settings:
     model_dir: Path
     ready: bool
     model_version: str
+    allow_heuristic_staging: bool = False
 
 
 def load_settings() -> Settings:
@@ -60,6 +69,7 @@ def load_settings() -> Settings:
         model_dir=model_dir,
         ready=False,
         model_version=NOT_READY_VERSION,
+        allow_heuristic_staging=explicit_opt_in(os.environ.get(STAGING_FLAG)),
     )
 
 
@@ -68,7 +78,7 @@ def prepare(settings: Settings) -> tuple[Settings, object | None]:
     if settings.backend is None:
         return replace(settings, ready=False, model_version=NOT_READY_VERSION), None
     if settings.backend == "heuristic":
-        if settings.production:
+        if settings.production and not settings.allow_heuristic_staging:
             return replace(settings, ready=False, model_version=NOT_READY_VERSION), None
         from app.detector_heuristic import HeuristicDetector
 
