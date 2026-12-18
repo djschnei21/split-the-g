@@ -52,6 +52,7 @@ def test_health_and_production_refusal(monkeypatch) -> None:
 
     production = Settings("heuristic", True, Path("models"), False, "not-ready")
     prod_client, _ = _client(settings=production)
+    assert production.allow_heuristic_staging is False
     assert prod_client.get("/health").status_code == 503
     jpeg = encode_jpeg(render_pint())
     blocked = _post(prod_client, "/v1/verify-before", jpeg)
