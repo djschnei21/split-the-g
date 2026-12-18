@@ -40,3 +40,16 @@ set +a
 ```
 
 Local defaults are HTTP and `CV_BACKEND=heuristic`. A release must set `NODE_ENV=production`, an `https://` `PUBLIC_ORIGIN`, `TLS_CERT_PATH`, `TLS_KEY_PATH`, and `CV_BACKEND=onnx`.
+
+## Containers (`linux/amd64`)
+
+Build the API image (Node 24, `@split-the-g/shared`, native `better-sqlite3`, drizzle SQL, and `apps/web/dist`) and the CV image (Python 3.12, ONNX Runtime CPU, `uvicorn --no-access-log`):
+
+```bash
+docker build --platform linux/amd64 -f apps/api/Dockerfile -t ghcr.io/djschnei21/split-the-g-api:<git-sha> .
+docker build --platform linux/amd64 -f apps/cv/Dockerfile -t ghcr.io/djschnei21/split-the-g-cv:<git-sha> .
+```
+
+`docker-compose.yml` runs both services with a read-only root filesystem. `cv` is attached only to an internal bridge and publishes no host ports. Pin `API_IMAGE_TAG` and `CV_IMAGE_TAG` to a git SHA; do not use `:latest`. Production still requires `CV_BACKEND=onnx` and the model files under `MODELS_DIR`. `CV_ALLOW_HEURISTIC_STAGING` is passed through only when the operator sets it in the host env file; Compose does not default `CV_BACKEND` to `heuristic`.
+
+On merges to `main`, GitHub Actions builds both `linux/amd64` images and pushes `ghcr.io/djschnei21/split-the-g-api:<git-sha>` and `ghcr.io/djschnei21/split-the-g-cv:<git-sha>`. It never publishes `:latest`.

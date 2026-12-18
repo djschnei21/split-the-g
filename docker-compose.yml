@@ -1,0 +1,104 @@
+# External VPS layout: linux/amd64 only. Pin immutable GHCR SHA tags; never :latest.
+# Production refuses CV_BACKEND=heuristic unless the operator sets
+# CV_ALLOW_HEURISTIC_STAGING in the host env file. Leave that flag unset for a release.
+# Compose never defaults CV_BACKEND to heuristic. ONNX weights mount read-only at /models.
+
+name: split-the-g
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    platform: linux/amd64
+    image: ghcr.io/djschnei21/split-the-g-api:${API_IMAGE_TAG:?set API_IMAGE_TAG to a git SHA}
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      platforms:
+        - linux/amd64
+    pull_policy: missing
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    memswap_limit: 512m
+    logging: *default-logging
+    ports:
+      - "${API_PUBLISH_PORT:-443}:8080"
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - PORT=8080
+      - PUBLIC_ORIGIN=${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN to https://your-domain}
+      - TLS_CERT_PATH=${TLS_CERT_PATH:-/certs/fullchain.pem}
+      - TLS_KEY_PATH=${TLS_KEY_PATH:-/certs/privkey.pem}
+      - DB_PATH=/data/rooms.sqlite
+      - WEB_DIST=/app/web-dist
+      - CV_SERVICE_URL=http://cv:8001
+      - CV_BACKEND=${CV_BACKEND:-onnx}
+      # Bare name: omitted from the container unless the operator sets it.
+      - CV_ALLOW_HEURISTIC_STAGING
+    volumes:
+      # Let's Encrypt live files are symlinks into archive/. Mount the whole tree, or copy
+      # dereferenced PEMs into CERTS_DIR and point TLS_CERT_PATH / TLS_KEY_PATH at them.
+      - ${CERTS_DIR:-/etc/letsencrypt}:/certs:ro
+      - ${DATA_DIR:-/opt/split-the-g/data}:/data
+    networks:
+      - edge
+      - cv
+    depends_on:
+      cv:
+        condition: service_started
+
+  cv:
+    platform: linux/amd64
+    image: ghcr.io/djschnei21/split-the-g-cv:${CV_IMAGE_TAG:?set CV_IMAGE_TAG to a git SHA}
+    build:
+      context: .
+      dockerfile: apps/cv/Dockerfile
+      platforms:
+        - linux/amd64
+    pull_policy: missing
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2560m
+    memswap_limit: 2560m
+    logging: *default-logging
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - CV_BACKEND=${CV_BACKEND:-onnx}
+      # Bare name: omitted from the container unless the operator sets it.
+      - CV_ALLOW_HEURISTIC_STAGING
+      - MODEL_DIR=/models
+      - PYTHONDONTWRITEBYTECODE=1
+      - TMPDIR=/nonexistent
+      - OMP_NUM_THREADS=1
+      - OPENBLAS_NUM_THREADS=1
+      - MKL_NUM_THREADS=1
+      - NUMEXPR_NUM_THREADS=1
+      - ORT_NUM_THREADS=1
+    volumes:
+      - ${MODELS_DIR:-/opt/split-the-g/models}:/models:ro
+    networks:
+      - cv
+    expose:
+      - "8001"
+
+networks:
+  edge:
+    driver: bridge
+  cv:
+    driver: bridge
+    internal: true
